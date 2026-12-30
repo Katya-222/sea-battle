@@ -1,0 +1,41 @@
+const E=require('../public/engine.js'),A=require('../public/ai.js'),as=require('assert');
+// rules table
+const c=E.compare;
+as.equal(c('DD',1,'DD',1),0);as.equal(c('CR',1,'DD',1),1);as.equal(c('SB',1,'BB',1),1);as.equal(c('SB',2,'BB',2),1);as.equal(c('SB',1,'BB',2),-1);as.equal(c('BB',1,'SB',1),-1);as.equal(c('BB',2,'SB',1),1);
+const o=['SB','MS','TB','FR','DD','CR','BB'];
+for(let i=0;i<7;i++){ if(i<6&&!(i==0&&0)){as.equal(c(o[i],2,o[i+1],1),1);as.equal(c(o[i+1],2,o[i],3),1);as.equal(c(o[i],3,o[i+1],2),-1);} if(i<5){as.equal(c(o[i],3,o[i+2],1),1);as.equal(c(o[i],2,o[i+2],1),-1)} if(i<4&&!(i==3&&0)&&!(o[i]=='SB'&&o[i+3]=='BB'))as.equal(c(o[i],3,o[i+3],1),-1)}
+// scenarios
+function mk(list,turn=0){return{pieces:list.map((p,id)=>({id,o:p[0],t:p[1],x:p[2],y:p[3],alive:true,moved:false,far:false,known:false,fly:null,beat:0})),turn,phase:'move',winner:null,why:null,quiet:0,n:1}}
+const F=[[0,'F',0,11],[0,'F',14,11],[1,'F',0,0],[1,'F',14,0],[1,'CR',14,2],[0,'CR',14,9]];
+let s=mk([...F,[0,'DD',5,5],[1,'FR',5,4]]);E.apply(s,{k:'ask',id:6,target:7});as(!s.pieces[7].alive&&s.turn===0&&s.phase==='move');
+s=mk([...F,[0,'DD',5,5],[1,'M',5,4]]);E.apply(s,{k:'ask',id:6,target:7});as(!s.pieces[7].alive&&!s.pieces[6].alive&&s.turn===1);
+s=mk([...F,[0,'MS',5,5],[1,'M',5,4]]);E.apply(s,{k:'ask',id:6,target:7});as(!s.pieces[7].alive&&s.pieces[6].alive&&s.turn===0);
+s=mk([...F,[0,'DD',5,5],[1,'A',5,4],[1,'BB',7,2],[1,'DD',8,4]]);E.apply(s,{k:'ask',id:6,target:7});as(!s.pieces[8].alive&&s.pieces[9].alive&&!s.pieces[6].alive&&s.turn===1);
+s=mk([...F,[0,'DD',5,5],[0,'DD',6,5],[1,'CR',5,4]]);E.apply(s,{k:'ask',id:6,target:8});as(!s.pieces[8].alive);
+s=mk([...F,[0,'DD',5,5],[1,'CR',5,4],[1,'CR',5,3]]);let ev=E.apply(s,{k:'ask',id:6,target:7});as(s.phase==='answer'&&E.actor(s)===1&&E.view(s,0).q.max===null&&E.view(s,1).q.max===2&&E.view(s,1).q.id===undefined);as.throws(()=>E.apply(s,{k:'end'}));as.throws(()=>E.apply(s,{k:'answer',n:3}));ev=E.apply(s,{k:'answer',n:2});as(ev[0].n===2&&s.pieces[8].known&&!s.pieces[6].alive&&s.turn===1);
+s=mk([...F,[0,'BB',5,5],[1,'CR',5,4],[1,'CR',5,3]]);E.apply(s,{k:'ask',id:6,target:7});E.apply(s,{k:'answer',n:1});as(!s.pieces[7].alive&&s.pieces[8].alive&&!s.pieces[8].known&&s.turn===0&&s.phase==='move');
+// torpedo: 4 squares, then continues on own next turn
+s=mk([...F,[0,'TB',5,9],[0,'T',5,8],[1,'BB',5,2]]);as.deepEqual(E.fireDirs(s,s.pieces[7]),[0,1,3]);E.apply(s,{k:'fire',id:7,dir:0});as.equal(s.pieces[7].y,4);E.apply(s,{k:'end'});as.equal(s.turn,1);as(s.pieces[8].alive);E.apply(s,{k:'end'});as(!s.pieces[8].alive&&!s.pieces[7].alive);
+// escort
+s=mk([...F,[0,'TB',5,8],[0,'T',5,9],[0,'M',9,9]]);as.equal(E.movesFor(s,s.pieces[8]).length,0);E.apply(s,{k:'move',id:6,x:5,y:7});as.deepEqual(E.movesFor(s,s.pieces[7]).map(c=>c.x+','+c.y).sort(),['5,8']);
+as.throws(()=>E.apply(s,{k:'move',id:6,x:5,y:6}));
+s=mk([...F,[0,'MS',0,1],[0,'MS',14,1]]);E.apply(s,{k:'ask',id:6,target:2});E.apply(s,{k:'ask',id:7,target:3});as.equal(s.winner,0);
+// diagonal escort
+s=mk([...F,[0,'TB',5,6],[0,'T',5,7]]);as.deepEqual(E.movesFor(s,s.pieces[7]).map(c=>c.x+','+c.y).sort(),['4,7','6,7']);
+// torpedo asked: explodes; minesweeper safe; running one can't be asked
+s=mk([...F,[0,'DD',5,5],[1,'T',5,4]]);E.apply(s,{k:'ask',id:6,target:7});as(!s.pieces[6].alive&&!s.pieces[7].alive&&s.turn===1);
+s=mk([...F,[0,'MS',5,5],[1,'T',5,4]]);E.apply(s,{k:'ask',id:6,target:7});as(s.pieces[6].alive&&!s.pieces[7].alive&&s.turn===0);
+s=mk([...F,[0,'DD',5,5],[1,'T',5,4]]);s.pieces[7].fly=2;as.throws(()=>E.apply(s,{k:'ask',id:6,target:7}));as.equal(E.targets(s,0).length,0);
+// group backs the asker, only the asker is lost, equal groups both go
+s=mk([...F,[0,'DD',5,5],[0,'DD',6,5],[0,'DD',7,5],[1,'BB',5,4]]);E.apply(s,{k:'ask',id:6,target:9});as(!s.pieces[9].alive&&s.turn===0);
+s=mk([...F,[0,'FR',5,5],[0,'FR',6,5],[0,'FR',7,5],[1,'BB',5,4]]);E.apply(s,{k:'ask',id:6,target:9});as(!s.pieces[6].alive&&s.pieces[7].alive&&s.pieces[8].alive&&s.turn===1);
+s=mk([...F,[0,'FR',5,5],[0,'FR',6,5],[1,'FR',5,4],[1,'FR',5,3]]);E.apply(s,{k:'ask',id:6,target:8});E.apply(s,{k:'answer',n:2});as([6,7,8,9].every(i=>!s.pieces[i].alive)&&s.turn===1);
+// view hides
+s=E.newGame(A.arrange(0),A.arrange(1));as(E.view(s,0).pieces.filter(p=>p.o===1).every(p=>p.t===null));
+
+// the other side of the board: flipping twice changes nothing, and a flipped action means the same move
+for(let g=0;g<3;g++){const s=E.newGame(A.arrange(0),A.arrange(1),g%2),rec=E.record(s,'pvp',{});s.polite=true;const ai=[A.create('mid'),A.create('mid')];let k=0;
+while(s.winner===null&&k++<700){const o=E.actor(s),v=E.view(s,o);as.deepEqual(E.flipView(E.flipView(v)),v);if(o===1){const f=E.flipView(v);as.equal(f.me,0);as(f.pieces.every(p=>p.alive===false||p.o===1||p.t))}
+const a=ai[o].choose(v);as.deepEqual(E.flipAction(E.flipAction(a)),a);E.apply(s,a);rec.acts.push(a)}
+rec.winner=s.winner;as.equal(JSON.stringify(E.replay(JSON.parse(JSON.stringify(rec))).pieces),JSON.stringify(s.pieces));}
+console.log('rules, flipped view and replay ok');

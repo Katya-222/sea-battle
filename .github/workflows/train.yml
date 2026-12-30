@@ -1,0 +1,19 @@
+name: Train the computer
+on:
+  schedule: [{ cron: '23 3 * * *' }]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  train:
+    if: vars.SITE != ''        # waits until the site is online
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm run train
+        env:
+          SITE: ${{ vars.SITE }}
+          TRAIN_KEY: ${{ secrets.TRAIN_KEY }}
+          MINUTES: 25

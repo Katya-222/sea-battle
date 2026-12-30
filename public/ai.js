@@ -1,0 +1,352 @@
+/* Computer opponent. It is given only view(state, player): hidden enemy pieces have t === null,
+   so it reasons from what a human in its seat would know. */
+(function (root) {
+  const E = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.Engine;
+  const { W, H, COUNTS, DIRS, isShip, strength, compare } = E;
+  const TYPES = Object.keys(COUNTS);
+  const V = { BB: 10, CR: 7, DD: 5, FR: 3.6, TB: 3.4, MS: 3, SB: 3.6, F: 38, A: 7, T: 3, M: 2 };
+  const BASE = {
+    worlds: 48, replies: 12, wide: 40, noise: .1, askNoise: 0, forget: 0,     // effort and mistakes
+    // strategy weights, found by playing thousands of games against earlier versions
+    pull: 1.94, danger: 2.23, min: 0, tempo: 1.39, info: 2.09, know: .27, stale: .0114, kin: .38, kv: .42, g2: .44, g3: .9, soft: 2,
+    rest: .68, guard: 5.84, fort: 15.4, home: .72, idle: 1.3, shot: .93, shy: .3, via: .89, eager: 1.09, lone: 0
+  };
+  const LEVELS = {
+    easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, forget: .8, guard: 0 },
+    mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4, forget: .4 },
+    hard: { ...BASE }
+  };
+
+  /* Different ways to play well. One is drawn for each game, so two games rarely feel the same. */
+  const STYLES = [
+    {},
+    { danger: 1.91, min: .94, tempo: 1.81, info: 1.66, know: .24, stale: .0105, g3: .98, soft: 2.15, rest: .61, guard: 6.71, fort: 20.8, idle: 2.79, shot: 1, via: .84, eager: 1.66, lone: .19 },
+    { min: .6, info: 1.66, know: 0, stale: .0106, g2: 1.11, g3: .98, soft: .83, rest: .56, fort: 20.8, idle: 2.79, shot: 1, via: .8, eager: 1.5 }
+  ];
+  /* What training on saved games may replace: { version, weights, styles, place, moved } */
+  const MOVED_AT = [40, 90, 160];                        // turn limits for the `moved` tables
+
+  /* ---------- starting arrangement ---------- */
+  /* `fixed` pieces stay where they are and the rest of the fleet is arranged around them. */
+  function arrange(owner, rnd = Math.random, fixed = [], vary = 0) {
+    const cells = new Array(60).fill(null), rest = [];  // depth 0 = back row, 3 = front row
+    const locked = new Set(fixed.map(p => { const i = (owner === 0 ? H - 1 - p.y : p.y) * W + p.x; cells[i] = p.t; return i; }));
+    for (const t of TYPES) for (let i = fixed.filter(p => p.t === t).length; i < COUNTS[t]; i++) rest.push(t);
+    const free = cells.map((_, i) => i).filter(i => !locked.has(i));
+    while (rest.length < free.length) rest.push(null);
+    for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+    free.forEach((c, i) => { cells[c] = rest[i]; });
+    const nb = i => { const x = i % W, d = Math.floor(i / W), r = []; if (x) r.push(i - 1); if (x < W - 1) r.push(i + 1); if (d) r.push(i - W); if (d < 3) r.push(i + W); return r; };
+    const NB = cells.map((_, i) => nb(i));
+    const taste = { BB: [0, 1.5, 1.5, .5], CR: [0, .5, 1, 1.5], DD: [0, .5, 1, 1], FR: [.4, .6, .8, .8], TB: [0, .8, 1, .4], MS: [.3, .5, .8, 1], SB: [0, .5, 1.2, 1.2], F: [12, 3, -4, -12], A: [-1, 1, 2, -1], T: [0, .8, 1, -.5], M: [1.4, 1.2, 0, -2], _: [-1.5, 0, 1, 1.6] };
+    let cover = 2.2;                                     // how much mines like to sit beside forts
+    if (vary) {                                          // change the plan from game to game
+      for (const t in taste) taste[t] = taste[t].map(x => x + (rnd() + rnd() - 1) * 1.6 * vary);
+      cover = [2.2, .6, -.8][Math.floor(rnd() * 3)];
+      if (rnd() < .3) taste.F = [6, 5, -3, -12];
+    }
+    const score = () => {
+      let s = 0; const forts = [];
+      cells.forEach((t, i) => {
+        const x = i % W, d = Math.floor(i / W), n = NB[i];
+        s += taste[t || '_'][d];
+        const has = q => n.filter(j => cells[j] === q).length;
+        if (t === 'F') { forts.push(i); s += cover * has('M') + (n.some(j => isShip(cells[j])) ? 1 : 0) - 4 * n.filter(j => !cells[j]).length; }
+        else if (t === 'T') s += has('TB') ? 4 : 0;
+        else if (t === 'M') s += has('MS') ? 1 : 0;
+        else if (t === 'A') cells.forEach((q, j) => { if (q === 'F' && Math.abs(j % W - x) < 3 && Math.abs(Math.floor(j / W) - d) < 3) s -= 6; });
+        else if (t) s += Math.min(2, has(t)) * 0.7;
+      });
+      s += Math.min(6, Math.abs(forts[0] % W - forts[1] % W)) * 0.7;
+      return s;
+    };
+    let best = score();
+    for (let k = 0; k < 2600; k++) {
+      const i = Math.floor(rnd() * 60), j = Math.floor(rnd() * 60);
+      if (cells[i] === cells[j] || locked.has(i) || locked.has(j)) continue;
+      [cells[i], cells[j]] = [cells[j], cells[i]];
+      const s = score();
+      if (s >= best) best = s; else [cells[i], cells[j]] = [cells[j], cells[i]];
+    }
+    const out = [];
+    cells.forEach((t, i) => { if (t) { const d = Math.floor(i / W); out.push({ t, x: i % W, y: owner === 0 ? H - 1 - d : d }); } });
+    return out;
+  }
+
+  /* ---------- what each hidden enemy piece might be ---------- */
+  function beliefs(v, forget, stale = 0, model = null) {
+    const lazy = Math.exp(-stale * (v.n || 0));          // ships that never move become less and less likely
+    const foe = 1 - v.me, pool = { ...COUNTS }, B = {}, un = [];
+    for (const p of v.pieces) if (p.o === foe) {
+      const seen = p.t && (!p.alive || p.fly || !forget.has(p.id));
+      if (seen) { pool[p.t]--; if (p.alive) B[p.id] = { [p.t]: 1 }; } else un.push(p);
+    }
+    const depthW = { F: [6, 1.5, .3, .1], M: [1.4, 1.2, .8, .5], T: [1, 1, 1, .7], A: [.8, 1, 1.2, .8] };
+    const place = model && model.place, seenMoved = model && model.moved && model.moved[MOVED_AT.filter(n => v.n > n).length];
+    const rows = un.map(p => {
+      const d = foe === 0 ? H - 1 - p.y : p.y, r = {};
+      for (const t of TYPES) {
+        let w = pool[t] > 0 ? 1 : 0;
+        if (p.far && t !== 'TB' && t !== 'SB') w = 0;
+        if (seenMoved) {                                 // habits learned from real games
+          const m = seenMoved[t]; w *= p.moved ? m : (1 - m) * (place ? place[t][Math.min(3, d)] : 1);
+        } else if (p.moved) { if (t === 'F') w = 0; else if (t === 'M') w *= .15; else if (t === 'T') w *= .3; }
+        else if (depthW[t]) w *= depthW[t][Math.min(3, d)];
+        else w *= lazy;
+        if (p.beat) w *= isShip(t) ? (strength(t, 3) < p.beat ? 0 : strength(t, 1) <= p.beat ? .3 : 1) : 0;
+        r[t] = w;
+      }
+      return r;
+    });
+    for (let k = 0; k < 6; k++) {
+      for (const t of TYPES) { let s = 0; rows.forEach(r => s += r[t]); if (s > 0) rows.forEach(r => r[t] *= Math.max(0, pool[t]) / s); }
+      rows.forEach(r => { let s = 0; for (const t of TYPES) s += r[t]; if (s > 0) for (const t of TYPES) r[t] /= s; });
+    }
+    un.forEach((p, i) => { B[p.id] = rows[i]; });
+    return B;
+  }
+
+  /* ---------- thinking ----------
+     1. Work out how likely each hidden enemy piece is to be each type (beliefs).
+     2. Deal those odds into many complete "possible enemy fleets" (worlds).
+     3. Score every move by: the best question it allows, progress toward good targets,
+        and the best reply the enemy would have in those worlds, given what the enemy knows about us. */
+  const N = TYPES.length, SHIPS = 7, IDX = {}; TYPES.forEach((t, i) => { IDX[t] = i; });     // BB..SB = 0..6, then F A T M
+  const [, , , , TB, MS, SB, F, A, T, M] = TYPES.map((_, i) => i);
+  const VAL = TYPES.map(t => V[t]), CELLS = W * H;
+  const NB = [], NB8 = [];
+  for (let i = 0; i < CELLS; i++) {
+    const x = i % W, y = (i - x) / W; NB.push([]); NB8.push([]);
+    for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) if ((dx || dy) && E.inside(x + dx, y + dy)) { const k = (y + dy) * W + x + dx; NB8[i].push(k); if (!dx || !dy) NB[i].push(k); }
+  }
+  const CMP = new Int8Array(SHIPS * 4 * SHIPS * 4);
+  for (let a = 0; a < SHIPS; a++) for (let n = 1; n < 4; n++) for (let d = 0; d < SHIPS; d++) for (let m = 1; m < 4; m++) CMP[((a * 4 + n) * SHIPS + d) * 4 + m] = compare(TYPES[a], n, TYPES[d], m);
+  const cmp = (a, n, d, m) => CMP[((a * 4 + n) * SHIPS + d) * 4 + m];
+
+  function create(level = 'hard', rnd = Math.random, model = null) {
+    const styles = model && model.styles && model.styles.length ? model.styles : STYLES;
+    const L = typeof level !== 'string' ? { ...BASE, ...level } : level !== 'hard' ? LEVELS[level] : { ...BASE, ...styles[Math.floor(rnd() * styles.length)], loose: .25 }, trail = [], forget = new Set(), judged = new Set();
+
+    function choose(v) {
+      const me = v.me, foe = 1 - me, s = { pieces: v.pieces };
+      for (const p of v.pieces) if (p.o === foe && p.known && p.alive && !judged.has(p.id)) { judged.add(p.id); if (rnd() < L.forget) forget.add(p.id); }
+      const B = beliefs(v, forget, L.stale, model);
+      const mine = E.side(s, me), foes = E.side(s, foe);
+      /* what the enemy can tell about our pieces */
+      const mirror = beliefs({ me: foe, n: v.n, pieces: v.pieces.map(p => p.o === me && p.alive && !p.known ? { ...p, t: null } : p) }, new Set());
+      const forts = o => COUNTS.F - v.pieces.filter(p => p.o === o && !p.alive && p.t === 'F').length;
+      const fortVal = [0, 1].map(o => forts(o) < 2 ? L.fort * 3.5 : L.fort);
+      const val = (t, o) => t === F ? fortVal[o] : VAL[t];
+      const grid = new Int16Array(CELLS).fill(-1), pos = {}, type = {};
+      for (const p of v.pieces) if (p.alive) { const c = p.y * W + p.x; grid[c] = p.id; pos[p.id] = c; if (p.o === me) type[p.id] = IDX[p.t]; }
+      const isFoe = v.pieces.map(p => p.o === foe);
+
+      /* ---- worlds ---- */
+      const known = [], hidden = [];
+      for (const p of foes) { let k = null; for (const t in B[p.id]) if (B[p.id][t] > .999) k = t; (k ? known : hidden).push(k ? [p.id, IDX[k]] : p.id); }
+      const pool = new Array(N).fill(0); for (const id of hidden) for (const t in B[id]) pool[IDX[t]] += B[id][t];
+      const nWorlds = v.phase === 'ask' || v.phase === 'answer' ? 40 : L.worlds, worlds = [];
+      for (let w = 0; w < nWorlds; w++) {
+        const ty = new Int8Array(v.pieces.length).fill(-1), left = pool.map(Math.round);
+        for (const [id, t] of known) ty[id] = t;
+        const order = hidden.slice(); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+        const we = new Array(N);
+        for (const id of order) {
+          let sum = 0; const b = B[id];
+          for (let t = 0; t < N; t++) {
+            let x = left[t] > 0 ? (b[TYPES[t]] || 0) * left[t] / Math.max(.5, pool[t]) : 0;
+            if (x && t < SHIPS) for (const c of NB[pos[id]]) if (grid[c] >= 0 && ty[grid[c]] === t) { x *= 1.8; break; }   // people keep groups together
+            we[t] = x; sum += x;
+          }
+          let r = rnd() * sum, t = 0; if (sum > 0) { while (t < N - 1 && (r -= we[t]) > 0) t++; } else { t = left.findIndex(n => n > 0); if (t < 0) t = SB; }
+          ty[id] = t; left[t]--;
+        }
+        worlds.push(ty);
+      }
+      const E1 = {}; for (const p of foes) { let e = 0; for (const t in B[p.id]) e += B[p.id][t] * val(IDX[t], foe); E1[p.id] = e; }
+
+      /* size of the group around cell c for type t; typeAt gives the type of a piece id for that side */
+      const buf = new Int16Array(3);
+      function group(c, t, foeSide, ty, skip) {
+        buf[0] = c; let n = 1;
+        for (let i = 0; i < n && n < 3; i++) for (const k of NB[buf[i]]) {
+          const id = grid[k]; if (id < 0 || k === skip || n > 2 || isFoe[id] !== foeSide || (foeSide ? ty[id] : type[id]) !== t) continue;
+          if (k !== buf[0] && k !== buf[1]) buf[n++] = k;
+        }
+        return n;
+      }
+      const blastValue = c => {
+        const x = c % W, y = (c - x) / W; let e = 0;
+        for (let b = Math.max(0, y - 2); b <= Math.min(H - 1, y + 2); b++) for (let a = Math.max(0, x - 2); a <= Math.min(W - 1, x + 2); a++) { const id = grid[b * W + a]; if (id >= 0) e += isFoe[id] ? E1[id] : -val(type[id], me); }
+        return e;
+      };
+
+      /* ---- value of asking: our ship of type t backed by a group of n asks piece u ---- */
+      const evc = new Map();
+      function askEV(t, n, u) {
+        const key = (u * 8 + t) * 4 + n; let r = evc.get(key); if (r !== undefined) return r;
+        r = 0;
+        for (const ty of worlds) {
+          const k = ty[u];
+          if (k === M || k === T) r += t === MS ? VAL[k] + L.tempo : VAL[k] - VAL[t];
+          else if (k === A) r += blastValue(pos[u]);
+          else if (k === F) r += fortVal[foe] + L.tempo;
+          else {
+            const m = group(pos[u], k, true, ty, -1); let lo = 1e9, sum = 0;
+            for (let i = 1; i <= m; i++) { const q = cmp(t, n, k, i), x = q > 0 ? VAL[k] * i + L.tempo : q === 0 ? VAL[k] * i - VAL[t] * n : -VAL[t] + L.info + L.know * VAL[k] * i; sum += x; if (x < lo) lo = x; }
+            r += .6 * lo + .4 * sum / m;                 // they answer well more often than not
+          }
+        }
+        r = r / worlds.length - (n < 2 && worlds[0][u] >= 0 && !v.pieces[u].t ? L.lone : 0); evc.set(key, r); return r;
+      }
+      const running = new Set(foes.filter(p => p.fly).map(p => p.id));
+      function bestAsk() {
+        let best = null;
+        for (const p of mine) {
+          const t = type[p.id]; if (t >= SHIPS) continue;
+          const c = pos[p.id]; let n = 0;
+          for (const k of NB[c]) { const u = grid[k]; if (u < 0 || !isFoe[u] || running.has(u)) continue; if (!n) n = group(c, t, false, null, -1); const e = askEV(t, n, u); if (!best || e > best.ev) best = { ev: e, id: p.id, u }; }
+        }
+        return best;
+      }
+
+      /* ---- how tempting one of our pieces looks to an enemy group ---- */
+      const temptC = new Map();
+      function tempt(t, n, id) {
+        const key = (id * 8 + t) * 4 + n; let r = temptC.get(key); if (r !== undefined) return r;
+        let e = 0; const b = mirror[id];
+        for (const k in b) {
+          const q = b[k], i = IDX[k]; if (q < 1e-3) continue;
+          if (i === M || i === T) e += q * (t === MS ? VAL[i] + 1.5 : VAL[i] - VAL[t]);
+          else if (i === A) e -= q * 8; else if (i === F) e += q * fortVal[me];
+          else { const x = m => { const z = cmp(t, n, i, m); return z > 0 ? VAL[i] * m + L.eager : z === 0 ? VAL[i] * m - VAL[t] * n : -VAL[t]; }; e += q * (.7 * x(1) + .3 * x(2)); }
+        }
+        r = 1 / (1 + Math.exp(-(e - L.shy) / 1.5)); temptC.set(key, r); return r;
+      }
+      /* what we lose if an enemy group (t, n) asks our piece id and we answer as well as we can */
+      function lossTo(t, n, id, m) {
+        const k = type[id];
+        if (k === M || k === T) return t === MS ? VAL[k] + 1 : VAL[k] - VAL[t];
+        if (k === F) return fortVal[me]; if (k === A) return 4;
+        let best = 1e9;
+        for (let i = 1; i <= m; i++) { const z = cmp(t, n, k, i), x = z > 0 ? VAL[k] * i + L.tempo : z === 0 ? VAL[k] * i - VAL[t] * n : -VAL[t]; if (x < best) best = x; }
+        return best;
+      }
+
+      if (v.phase === 'answer') {
+        const id = v.q.target, k = type[id], c = pos[id]; let best = { sc: 1e9, n: 1 };
+        for (let i = 1; i <= v.q.max; i++) {
+          let sc = 0, w = 0;
+          for (const ty of worlds) for (const nb of NB[c]) {
+            const u = grid[nb]; if (u < 0 || !isFoe[u]) continue;
+            const t = ty[u]; if (t >= SHIPS) continue;
+            const n = group(nb, t, true, ty, -1), q = tempt(t, n, id) + .05, z = cmp(t, n, k, i);
+            w += q; sc += q * (z > 0 ? VAL[k] * i : z === 0 ? VAL[k] * i - VAL[t] * n : -VAL[t] + .25 * i);
+          }
+          sc = (w ? sc / w : i) + (rnd() - .5) * L.askNoise;
+          if (sc < best.sc) best = { sc, n: i };
+        }
+        return { k: 'answer', n: best.n };
+      }
+      const now = bestAsk(), askAct = b => ({ k: 'ask', id: b.id, target: b.u });
+
+      if (v.phase === 'ask') return now && now.ev + (rnd() - .5) * L.askNoise > L.min ? askAct(now) : { k: 'end' };
+
+      /* ---- the enemy's best reply ---- */
+      const hot = new Uint8Array(CELLS);                 // squares an enemy piece could ask next turn
+      for (const p of foes) { const c = pos[p.id]; for (const a of NB[c]) { hot[a] = 1; for (const b of NB[a]) hot[b] = 1; } }
+      const dw = worlds.slice(0, L.replies);
+      function danger() {
+        let total = 0; const front = [];
+        for (const p of mine) if (hot[pos[p.id]] && !p.fly) { const t = type[p.id]; front.push(p.id, pos[p.id], t < SHIPS ? group(pos[p.id], t, false, null, -1) : 1); }
+        for (const ty of dw) {
+          let top = 0, rest = 0;
+          for (let i = 0; i < front.length; i += 3) {
+            const id = front[i], m = front[i + 2]; let worst = -99;
+            for (const c of NB[front[i + 1]]) {
+              const u = grid[c];
+              if (u >= 0) {
+                if (!isFoe[u]) continue; const t = ty[u]; if (t >= SHIPS) continue;
+                const n = group(c, t, true, ty, -1), x = tempt(t, n, id) * lossTo(t, n, id, m); if (x > worst) worst = x;
+              } else for (const d of NB[c]) {
+                const q = grid[d]; if (q < 0 || !isFoe[q]) continue; const t = ty[q]; if (t >= SHIPS) continue;
+                const n = group(c, t, true, ty, d), x = L.via * tempt(t, n, id) * lossTo(t, n, id, m); if (x > worst) worst = x;
+              }
+            }
+            if (worst === -99) continue;
+            if (worst > top) { rest += top; top = worst; } else rest += worst > 0 ? worst : worst * .5;
+          }
+          total += top + rest * L.rest;
+        }
+        return total / dw.length;
+      }
+
+      /* ---- where each type wants to go ---- */
+      const myForts = mine.filter(p => p.t === 'F'), field = {}, kinds = [...new Set(mine.map(p => type[p.id]))].filter(t => t !== F && t !== M);
+      kinds.forEach(t => { field[t] = new Float64Array(CELLS); });
+      const size = {}; for (const p of mine) { const t = type[p.id]; if (t < SHIPS) size[t] = Math.max(size[t] || 1, group(pos[p.id], t, false, null, -1)); }
+      for (const p of foes) {
+        const u = p.id; if (p.fly) continue;
+        let guard = 0; for (const f of myForts) { const d = Math.abs(f.x - p.x) + Math.abs(f.y - p.y); if (d < 7) guard = Math.max(guard, (7 - d) * L.guard); }
+        const want = {}; let any = false;
+        for (const t of kinds) {
+          let e = t === A ? blastValue(pos[u]) * .5 : t === T ? E1[u] - VAL[T] : Math.max(askEV(t, 1, u), size[t] > 1 ? askEV(t, 2, u) * L.g2 : 0, size[t] > 2 ? askEV(t, 3, u) * L.g3 : 0);
+          if (e > 0 && t < SHIPS) e += guard;
+          want[t] = e; if (e > .2) any = true;
+        }
+        if (!any) continue;
+        const dist = new Float64Array(CELLS).fill(99), q = [pos[u]]; dist[pos[u]] = 0;
+        for (let h = 0; h < q.length; h++) { const c = q[h]; for (const k of NB[c]) { const z = dist[c] + (grid[k] < 0 ? 1 : isFoe[grid[k]] ? 4 : 2); if (z < dist[k]) { dist[k] = z; q.push(k); } } }
+        for (const t of kinds) if (want[t] > .2) { const f = field[t]; for (let k = 0; k < CELLS; k++) { const z = want[t] * 1.6 / (dist[k] + L.soft); if (z > f[k]) f[k] = z; } }
+      }
+
+      /* ---- compare the moves ---- */
+      const kin = (id, c) => { const t = type[id]; return t < SHIPS ? (group(c, t, false, null, -1) - 1) * L.kin * (L.kv + VAL[t] / 6) : 0; };
+      /* the longer nothing is lost, the bolder it gets, so games don't stall */
+      const calm = v.quiet > 30 ? Math.max(.08, 1 - (v.quiet - 30) / 60) : 1, care = L.danger * calm, pull = L.pull / Math.max(.3, calm);
+      const base = care ? danger() : 0;
+      let best = { sc: (now ? Math.max(0, now.ev) : 0) - L.idle / calm, a: now && now.ev > L.min ? askAct(now) : { k: 'end' } };
+      const close = [best], consider = (sc, a) => { sc += (rnd() - .5) * L.noise; if (L.loose) close.push({ sc, a }); if (sc > best.sc) best = { sc, a }; };
+      const list = [];
+      for (const p of mine) {
+        const id = p.id, t = type[id], c0 = pos[id];
+        if (t === F || p.fly) continue;
+        const k0 = kin(id, c0), f = field[t];
+        for (const c of E.movesFor(s, p)) {
+          const c1 = c.y * W + c.x; let sc = f ? (f[c1] - f[c0]) * pull : -.8;
+          grid[c0] = -1; grid[c1] = id; pos[id] = c1;
+          sc += kin(id, c1) - k0;
+          const a = bestAsk(); if (a && a.ev > L.min) sc += a.ev;
+          grid[c1] = -1; grid[c0] = id; pos[id] = c0;
+          if (Math.abs(c.x - p.x) + Math.abs(c.y - p.y) > 1) sc -= .15;
+          if (!p.moved && p.y === (me ? 0 : H - 1)) sc -= L.home;   // keep the back row from giving the forts away
+          for (const q of trail) if (q.id === id && q.x === c.x && q.y === c.y) sc -= 2.5;
+          if (t === TB && !p.known) for (const q of mine) if (q.t === 'T' && !q.fly && Math.max(Math.abs(q.x - p.x), Math.abs(q.y - p.y)) < 2 && Math.abs(q.x - c.x) + Math.abs(q.y - c.y) > 3) sc -= .5;
+          list.push({ sc, id, c0, c1, a: { k: 'move', id, x: c.x, y: c.y } });
+        }
+        if (t === T) for (const d of E.fireDirs(s, p)) for (let i = 1; i < 12; i++) {
+          const x = p.x + DIRS[d][0] * i, y = p.y + DIRS[d][1] * i; if (!E.inside(x, y)) break;
+          const h = grid[y * W + x]; if (h < 0) continue;
+          if (isFoe[h]) consider((E1[h] - VAL[T]) * (i <= 4 ? 1 : .3) - L.shot, { k: 'fire', id, dir: d });
+          break;
+        }
+        if (t === A) consider(blastValue(c0) - 6 + (now && now.ev > 0 ? -3 : 0), { k: 'bomb', id });
+      }
+      list.sort((a, b) => b.sc - a.sc);
+      list.slice(0, L.wide).forEach(m => {
+        let sc = m.sc;
+        if (L.danger) { grid[m.c0] = -1; grid[m.c1] = m.id; pos[m.id] = m.c1; sc += (base - danger()) * care; grid[m.c1] = -1; grid[m.c0] = m.id; pos[m.id] = m.c0; }
+        consider(sc, m.a);
+      });
+      if (L.loose && best.a.k === 'move') {              // equally good moves: pick any
+        const near = close.filter(c => c.a.k === 'move' && c.sc > best.sc - L.loose); best = near[Math.floor(rnd() * near.length)];
+      }
+      if (best.a.k === 'move') { const p = v.pieces[best.a.id]; trail.push({ id: p.id, x: p.x, y: p.y }); if (trail.length > 10) trail.shift(); }
+      return best.a;
+    }
+    return { choose };
+  }
+
+  const api = { arrange, create, beliefs, LEVELS, BASE, STYLES, MOVED_AT };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AI = api;
+})(typeof self !== 'undefined' ? self : this);

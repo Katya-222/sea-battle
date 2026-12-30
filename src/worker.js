@@ -1,0 +1,138 @@
+/* The online server.
+   Room    one object per invite code: holds the game, checks every move, sends each player only what they may see.
+   Archive one object for everything: stores finished games and the trained computer. */
+import { DurableObject } from 'cloudflare:workers';
+import E from '../public/engine.js';
+
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';               // no I, L or O: easy to misread
+const CODE = /^[A-HJKMNP-Z]{5}$/, WEEK = 7 * 864e5, MAX_GAME = 400_000;
+const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url), path = url.pathname, archive = () => env.ARCHIVE.get(env.ARCHIVE.idFromName('main'));
+    const origin = req.headers.get('origin');
+    if (origin && new URL(origin).host !== url.host) return json({ error: 'other site' }, 403);
+    const trainer = !!env.TRAIN_KEY && req.headers.get('authorization') === 'Bearer ' + env.TRAIN_KEY;
+
+    if (path === '/api/room' && req.method === 'POST') {
+      for (let i = 0; i < 8; i++) {
+        const code = [...crypto.getRandomValues(new Uint32Array(5))].map(n => LETTERS[n % LETTERS.length]).join('');
+        if (await env.ROOMS.get(env.ROOMS.idFromName(code)).open(code)) return json({ code });
+      }
+      return json({ error: 'busy' }, 503);
+    }
+    const room = path.match(/^\/api\/room\/([A-Z]{5})$/);
+    if (room && CODE.test(room[1])) {
+      if (req.headers.get('upgrade') !== 'websocket') return json({ error: 'websocket only' }, 426);
+      return env.ROOMS.get(env.ROOMS.idFromName(room[1])).fetch(req);
+    }
+    if (path === '/api/model' && req.method === 'GET') return json(await archive().model() || {}, 200, { 'cache-control': 'public, max-age=300' });
+    if (path === '/api/game' && req.method === 'POST') {     // a finished game against the computer
+      const text = await req.text(); if (text.length > MAX_GAME) return json({ error: 'too long' }, 413);
+      let g; try { g = JSON.parse(text); } catch { return json({ error: 'bad' }, 400); }
+      if (g?.v !== 1 || g.kind !== 'cpu' || !Array.isArray(g.init) || g.init.length !== 102 || !Array.isArray(g.acts) || g.acts.length < 20) return json({ error: 'bad' }, 400);
+      return json({ saved: await archive().add('cpu', text) });
+    }
+    if (path === '/api/games' && trainer) return json(await archive().list(Number(url.searchParams.get('after')) || 0));
+    if (path === '/api/model' && req.method === 'POST' && trainer) return json({ version: await archive().setModel(await req.text()) });
+    return json({ error: 'not found' }, 404);
+  }
+};
+
+export class Archive extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env); this.sql = ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS games (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, at INTEGER, game TEXT)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS models (version INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, model TEXT)');
+  }
+  add(kind, game) {
+    const today = this.sql.exec('SELECT COUNT(*) AS n FROM games WHERE at > ?', Date.now() - 864e5).one().n;
+    if (today >= 3000) return false;                         // a ceiling, so nobody can fill the storage
+    this.sql.exec('INSERT INTO games (kind, at, game) VALUES (?, ?, ?)', kind, Date.now(), game); return true;
+  }
+  list(after) { return this.sql.exec('SELECT id, kind, at, game FROM games WHERE id > ? ORDER BY id LIMIT 50', after).toArray(); }
+  model() { const r = this.sql.exec('SELECT model FROM models ORDER BY version DESC LIMIT 1').toArray()[0]; return r ? JSON.parse(r.model) : null; }
+  setModel(text) { JSON.parse(text); return this.sql.exec('INSERT INTO models (at, model) VALUES (?, ?) RETURNING version', Date.now(), text).one().version; }
+}
+
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room') || null; });
+  }
+  async open(code) {
+    if (this.r) return false;
+    this.r = { code, tokens: [null, null], ready: [null, null], state: null, rec: null, saved: false }; await this.save(); return true;
+  }
+  async save() { await this.ctx.storage.put('room', this.r); await this.ctx.storage.setAlarm(Date.now() + WEEK); }
+  async alarm() { this.r = null; for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'expired'); await this.ctx.storage.deleteAll(); }
+
+  fetch() {
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  seats(seat) { return this.ctx.getWebSockets().filter(ws => ws.readyState === 1 && ws.deserializeAttachment()?.seat === seat); }
+  tell(seat, msg) { const text = JSON.stringify(msg); for (const ws of this.seats(seat)) try { ws.send(text); } catch { } }
+  live() { return !!this.r.state && this.r.state.winner === null && !E.stuck(this.r.state); }
+  lobby(seat) { return { t: 'room', code: this.r.code, friend: this.seats(1 - seat).length > 0, joined: !!this.r.tokens[1 - seat], ready: !!this.r.ready[seat], friendReady: !!this.r.ready[1 - seat] }; }
+  view(seat) { const v = E.view(this.r.state, seat); return seat ? E.flipView(v) : v; }   // both players sit at the bottom
+
+  async webSocketMessage(ws, text) {
+    let m; try { if (text.length > 20_000) return; m = JSON.parse(text); } catch { return; }
+    if (m.t === 'ping') return ws.send('{"t":"pong"}');
+    const r = this.r; if (!r) return ws.close(4004, 'missing');
+    if (m.t === 'hello') {
+      const token = String(m.token || ''); if (!/^[a-z0-9]{16,64}$/.test(token)) return ws.close(4000, 'bad');
+      let seat = r.tokens.indexOf(token); if (seat < 0) seat = r.tokens.indexOf(null);
+      if (seat < 0) return ws.close(4001, 'full');
+      r.tokens[seat] = token; ws.serializeAttachment({ seat }); await this.save();
+      for (const s of [0, 1]) this.tell(s, this.lobby(s));
+      if (r.state) ws.send(JSON.stringify({ t: 'sync', view: this.view(seat) }));
+      return;
+    }
+    const seat = ws.deserializeAttachment()?.seat; if (seat !== 0 && seat !== 1) return;
+
+    if (m.t === 'setup' && !this.live()) {                   // fleet ready (also for a rematch), or null to change it
+      let list = null;
+      if (Array.isArray(m.list) && m.list.length === 51) {
+        list = m.list.map(p => ({ t: String(p?.t), x: Number(p?.x), y: Number(p?.y) }));
+        if (seat) list = list.map(p => ({ ...p, x: E.W - 1 - p.x, y: E.H - 1 - p.y }));
+        if (!E.checkSetup(seat, list)) return ws.send('{"t":"err"}');
+      }
+      r.ready[seat] = list;
+      if (r.ready[0] && r.ready[1]) {
+        const first = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
+        const rnd = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+        r.state = E.newGame(r.ready[0], r.ready[1], first, rnd); r.state.polite = true;
+        r.rec = E.record(r.state, 'pvp', {}); r.saved = false; r.ready = [null, null];
+        await this.save();
+        for (const s of [0, 1]) this.tell(s, { t: 'start', view: this.view(s) });
+      } else { await this.save(); for (const s of [0, 1]) this.tell(s, this.lobby(s)); }
+      return;
+    }
+    if (m.t === 'act' && r.state) {
+      let a = {}; for (const k of ['id', 'x', 'y', 'dir', 'target', 'n']) if (Number.isInteger(m.a?.[k])) a[k] = m.a[k];
+      a.k = String(m.a?.k); if (seat) a = E.flipAction(a);
+      let ev; const before = structuredClone(r.state);
+      try { if (E.actor(r.state) !== seat) throw new Error('not your turn'); ev = E.apply(r.state, a); }
+      catch { r.state = before; return ws.send(JSON.stringify({ t: 'sync', view: this.view(seat) })); }
+      r.rec.acts.push(a); await this.finish(); await this.save();
+      for (const s of [0, 1]) { const e = E.viewEvents(ev, s); this.tell(s, { t: 'events', ev: s ? E.flipEvents(e) : e, view: this.view(s) }); }
+      return;
+    }
+    if (m.t === 'leave') {
+      await this.finish(true); r.tokens[seat] = null; r.ready = [null, null]; r.state = null; r.rec = null;
+      ws.serializeAttachment(null); await this.save(); this.tell(1 - seat, { t: 'left' }); this.tell(1 - seat, this.lobby(1 - seat));
+    }
+  }
+  async finish(leaving) {                                    // keep the game for training, once
+    const r = this.r; if (!r.rec || r.saved || (r.state.winner === null && !leaving) || r.rec.acts.length < 40) return;
+    r.saved = true; r.rec.winner = r.state.winner;
+    try { await this.env.ARCHIVE.get(this.env.ARCHIVE.idFromName('main')).add('pvp', JSON.stringify(r.rec)); } catch { r.saved = false; }
+  }
+  webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch { } this.gone(ws); }
+  webSocketError(ws) { this.gone(ws); }
+  gone(ws) { const seat = ws.deserializeAttachment()?.seat; if (this.r && (seat === 0 || seat === 1) && !this.seats(seat).filter(w => w !== ws).length) this.tell(1 - seat, { ...this.lobby(1 - seat), friend: false }); }
+}
