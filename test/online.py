@@ -10,10 +10,10 @@ with sync_playwright() as p:
         c=b.new_context(viewport={'width':w,'height':h}); c.add_init_script(HOOK); g=c.new_page(); g.on('pageerror',lambda e:errs.append(str(e))); g.on('console',lambda m:m.type=='error' and 'ERR_' not in m.text and 'Failed to load' not in m.text and errs.append(m.text)); return g
     A,B,C=person(),person(),person()
     head=lambda g:g.inner_text('#sHead')
-    A.goto(U); A.wait_for_selector('#invite'); A.screenshot(path='/tmp/o1.png'); A.click('#invite'); A.wait_for_selector('#roomCode'); code=A.inner_text('#roomCode'); A.wait_for_timeout(400); print('room',code,A.inner_text('#friendState')); A.screenshot(path='/tmp/o2.png')
+    A.goto(U); A.click('#bFriends'); A.click('#invite'); A.wait_for_selector('#roomCode'); code=A.inner_text('#roomCode'); A.wait_for_timeout(400); print('room',code,A.inner_text('#friendState')); A.screenshot(path='/tmp/o2.png')
     B.goto(U+'/#'+code); B.wait_for_selector('#friendState'); B.wait_for_timeout(500); print('A sees:',A.inner_text('#friendState'),'| B sees:',B.inner_text('#friendState'))
-    C.goto(U); C.wait_for_selector('#code'); C.fill('#code',code.lower()); C.click('text=Join'); C.wait_for_timeout(600); print('third:',head(C),C.inner_text('#sText'))
-    C.click('text=OK'); C.fill('#code','ZZZZZ'); C.click('text=Join'); C.wait_for_timeout(600); print('wrong code:',C.inner_text('#sText'))
+    C.goto(U); C.click('#bFriends'); C.fill('#code',code.lower()); C.click('text=Join'); C.wait_for_timeout(700); print('third:',C.inner_text('#friendNote'))
+    C.fill('#code','ZZZZZ'); C.click('text=Join'); C.wait_for_timeout(700); print('wrong code:',C.inner_text('#friendNote'))
     def ready(g): g.click('text=Place all for me'); g.click('button:has-text("I’m ready")')
     ready(A); A.wait_for_timeout(300); print('A:',head(A),A.inner_text('#sText')); print('B:',B.inner_text('#friendState')); ready(B); A.wait_for_timeout(500)
     print(head(A),'/',head(B)); A.screenshot(path='/tmp/o3.png')
@@ -50,5 +50,18 @@ with sync_playwright() as p:
     A.wait_for_timeout(1500); print('end:',head(A),'/',head(B),'steps',n,'leaks',A.evaluate('__leak'),B.evaluate('__leak'))
     if A.locator('text=Play again').count():
         A.click('text=Play again'); A.wait_for_timeout(200); ready(A); A.wait_for_timeout(300); B.click('text=Play again'); B.wait_for_timeout(200); print('B before rematch:',B.inner_text('#friendState')); ready(B); B.wait_for_timeout(500); print('rematch:',head(A),'/',head(B))
-    A.click('#bNew'); A.click('#bNew'); A.wait_for_timeout(400); print('A left; B:',head(B),B.inner_text('#friendState'))
+    # ---- trying to lose the game (the rematch that just began) ----
+    board=lambda g:g.evaluate("JSON.stringify(window.__v.pieces.map(p=>[p.id,p.x,p.y,p.o,p.t]))")
+    before=board(A); same=lambda g,n:print(('KEPT  ' if g.evaluate("!!window.__v") and board(g)==before else 'LOST  ')+n)
+    A.click('#bNew'); A.wait_for_timeout(500); print('A closed the game:',head(A),'|',A.inner_text('#bFriends')); 
+    A.click('#bFriends'); A.wait_for_timeout(400); print('list:',A.inner_text('#games').replace(chr(10),' ')); A.screenshot(path='/tmp/o5.png'); A.locator('#games button').first.click(); A.wait_for_timeout(700); same(A,'closed it with the button, reopened from the list')
+    A.evaluate('localStorage.clear()'); A.goto('about:blank'); A.goto(U+'/#'+code); A.wait_for_timeout(900); same(A,'browser storage wiped (iPhones do this after a week away)')
+    A.context.clear_cookies(); A.goto('about:blank'); A.goto(U+'/#'+code); A.wait_for_timeout(900); same(A,'cookies wiped')
+    A.click('#roomName'); A.screenshot(path='/tmp/o6.png'); key=A.evaluate("JSON.parse(localStorage.getItem('sb-keys'))[%r]"%code)
+    D=person(390,760); D.goto(U+'/#'+code+'-'+key); D.wait_for_timeout(900); same(D,'opened on another device with the return link'); print('   address bar hides the key:',key not in D.url)
+    D.goto('about:blank'); D.goto(U); D.wait_for_timeout(700); D.click('#bFriends'); D.wait_for_timeout(300); print('   new device lists it too:',D.locator('#games li').count()==1)
+    D.close(); A.close(); B.wait_for_timeout(500); B.click('#roomName'); B.click('text=My friend can’t get back in'); B.click('text=Yes, free'); B.wait_for_timeout(500); print('B sees:',B.inner_text('#roomBody').replace(chr(10),' ')[-90:])
+    F=person(); F.goto(U+'/#'+code); F.wait_for_timeout(900); same(F,'friend lost everything; came back through the invite link')
+    F.evaluate("__ws.send(JSON.stringify({t:'leave'}))"); F.wait_for_timeout(400); F.reload(); F.wait_for_timeout(900); same(F,'an old page asked the server to drop it')
+    open('/tmp/room.json','w').write(json.dumps({'code':code,'key':F.evaluate("JSON.parse(localStorage.getItem('sb-keys'))[%r]"%code),'board':before}))
     print('errors',errs[:4])

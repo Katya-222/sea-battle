@@ -46,19 +46,18 @@
   }
 
   class OnlineMatch {                                             // one friend room; stays connected across rematches
-    constructor(code, onEvents) {
+    constructor(code, onEvents, key) {
       this.online = true; this.code = code; this.on = onEvents; this.v = null; this.off = false; this.queue = Promise.resolve(); this.info = { friend: false }; this.up = false; this.tries = 0;
-      let t = store.get('sb-token'); if (!t) { t = [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join(''); store.set('sb-token', t); }
-      this.token = t; this.connect(); this.beat = setInterval(() => this.push({ t: 'ping' }), 45000);
+      this.keys = [key, (store.get('sb-keys') || {})[code], store.get('sb-token')].filter(Boolean); this.connect(); this.beat = setInterval(() => this.push({ t: 'ping' }), 45000);
     }
     connect() {
       const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/room/' + this.code);
-      ws.onopen = () => { this.up = true; this.tries = 0; this.push({ t: 'hello', token: this.token }); };
+      ws.onopen = () => { this.up = true; this.tries = 0; this.push({ t: 'hello', keys: this.keys }); };
       ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t !== 'pong') this.queue = this.queue.then(() => this.off ? 0 : online(this, m)).catch(e => console.error(e)); };
       ws.onclose = e => {
         if (this.off) return; this.up = false;
         if (e.code === 4001 || e.code === 4004) return roomGone(e.code === 4001 ? 'That room already has two players.' : 'That room doesn’t exist any more.');
-        if (++this.tries > 3 && !this.v && !this.info.code) return roomGone('Couldn’t reach that room. Check the code.');
+        ++this.tries;
         this.queue.then(() => { if (!busy) refresh(); }); setTimeout(() => { if (!this.off) this.connect(); }, Math.min(8000, 500 * 2 ** this.tries));
       };
     }
@@ -70,7 +69,7 @@
 
   let server = false, model = null, room = null;                  // room: the OnlineMatch, also while setting up
   let mode = 'setup', setup = [], match = null, log = [], sel = null, busy = false, cur = null, els = new Map(), last = null;
-  let level = store.get('sb-level') || 'mid';
+  let level = store.get('sb-level') || 'mid', sure = 0, pend = null, touch = false;
 
   /* ---------- drawing ---------- */
   const at = (el, x, y) => { el.style.setProperty('--x', x); el.style.setProperty('--y', y); };
@@ -125,7 +124,9 @@
     d.querySelector('button').focus({ preventScroll: true });
   }
   function status(h, t, acts = []) {
-    $('sHead').textContent = h; $('sText').textContent = t; $('acts').replaceChildren(...acts);
+    document.title = (mode === 'play' && /^(Your turn|“Who)/.test(h) ? '● ' : '') + 'Sea Battle';
+    $('bNew').textContent = room ? 'Close' : Date.now() - sure < 4000 ? 'Abandon game?' : 'New game'; roomInfo();
+    $('sHead').textContent = h; $('sText').textContent = matchMedia('(pointer:coarse)').matches ? t.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap') : t; $('acts').replaceChildren(...acts);
   }
   const btn = (label, go, cls = '') => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = go; return b; };
   function fleet(v) {
@@ -139,7 +140,7 @@
   }
   function note(text, who) { log.push([text, who]); if (log.length > 300) log.shift(); showLog(); }
   function showLog() { $('log').replaceChildren(...log.map(([t, w]) => { const li = document.createElement('li'); li.className = w; li.textContent = t; return li; })); $('log').scrollTop = 1e6; }
-  const save = () => { if (match?.online) return; const g = snapshot(); store.set('sb-game', g); };
+  const save = () => { if (room) return; const g = snapshot(); store.set('sb-game', g); };
   const snapshot = () => mode === 'setup' ? { mode, v: 2, setup, level } : { mode, state: match.s, level: match.level, rec: match.rec, log, last };
 
   /* ---------- the current situation ---------- */
@@ -154,7 +155,7 @@
       if (room) return roomSetup(left, s, old);
       const go = btn('Start game', start, 'go'); go.disabled = left > 0;
       status(left ? `${left} piece${left > 1 ? 's' : ''} to place` : 'Fleet ready', s ? `${cap(NAME[s.t][0])}: ${TIP[s.t]} Click a square in your four rows to put it there.${placed(s) ? ' Click the tray to take it back.' : ''}` : left ? 'Drag pieces from the tray to your four rows, or click a piece and then a square.' : 'You can still move or swap pieces. Start the game when you’re happy.',
-        [lv, ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [btn('Clear', newSetup)] : []), ...(old && left === 51 ? [btn('Use last fleet', () => { useSetup(old); })] : []), go, ...(server ? [friendBox()] : [])]);
+        [lv, ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [btn('Clear', newSetup)] : []), ...(old && left === 51 ? [btn('Use last fleet', () => { useSetup(old); })] : []), go, ...(server ? [btn('Play a friend', openFriends)] : [])]);
       return;
     }
     const v = match.view(), my = v.actor === ME && !busy && v.winner === null;
@@ -167,7 +168,7 @@
       return status(v.winner === 'draw' ? 'It’s a draw' : v.winner === ME ? 'You win!' : `${cap(foe())} wins`, t + ' All pieces are now face up.' + friendNote(), again());
     }
     if (match.online && !match.up) return status('Reconnecting…', 'The connection dropped. Your game is safe on the server.');
-    if (match.online && !match.info.friend && !my) return status('Friend’s turn', 'Your friend has left the page. The game waits until they open the link again.');
+    if (match.online && !match.info.friend && !my) return status('Friend’s turn', 'Your friend isn’t here right now. You can close this page: the game is saved, and you’ll find it under Friends.');
     const fleetLeft = o => E.TYPES.filter(t => E.isShip(t) || t === 'A').some(t => v.pieces.filter(p => p.o === o && !p.alive && p.t === t).length < E.COUNTS[t]) || v.pieces.some(p => p.o === o && p.alive && p.fly);
     if (!fleetLeft(ME) && !fleetLeft(1) && !busy) return status('Stalemate', 'Neither side has a ship or bomb left, so no more forts can be taken. Nobody wins this one.' + friendNote(), again());
     if (my && !fleetLeft(ME)) {
@@ -186,6 +187,7 @@
     if (s && s.t === 'T') E.fireDirs(v, s).forEach(d => acts.unshift(btn('Fire ' + ['up', 'right', 'down', 'left'][d], () => act({ k: 'fire', id: s.id, dir: d }), 'fire')));
     if (s && s.t === 'A') acts.unshift(btn('Detonate', () => act({ k: 'bomb', id: s.id }), 'fire'));
     let text = tg.length ? 'Move a piece, or click a flashing enemy piece to ask it.' : 'Click one of your pieces, then a marked square.';
+    if (s && pend) return marks([pend]), sea.lastChild.classList.add('hov'), status('Move here?', `${cap(NAME[s.t][0])}: check the marked square.`, [btn('Move', () => act({ k: 'move', id: s.id, ...pend }), 'go'), btn('Cancel', () => { pend = null; refresh(); })]);
     if (s) { text = `${cap(NAME[s.t][0])}: ${TIP[s.t]}`; if (s.fly) text = 'This torpedo is running. It moves by itself.'; else if (s.t !== 'F' && !E.movesFor(v, s).length) text += ' It can’t move from here now.'; }
     status('Your turn', text, acts);
   }
@@ -209,6 +211,7 @@
   async function onEvents(evs) {
     const m = match; if (!m) return; busy = true; closePop();
     for (const e of evs) {
+      if ('x' in e && (e.o !== ME || e.e !== 'move')) look(e.x, e.y);
       if (e.e === 'question') { if (e.o !== ME) { bubble('Who are you?', e.x, e.y, 700); await wait(700); } tell(e); continue; }
       if (e.e === 'ask') {
         if (e.o !== ME && e.n === 1 && !match.online) { bubble('Who are you?', e.x, e.y, 700); await wait(750); }
@@ -229,7 +232,7 @@
   }
   function act(a) {
     if (busy || match.view().actor !== ME || (match.online && !match.up)) return;
-    sel = null; closePop();
+    sel = null; pend = null; closePop();
     if (a.k === 'ask') { const d = match.view().pieces[a.target]; bubble('Who are you?', d.x, d.y, 850); }
     busy = true; marks(); $('acts').replaceChildren(); return match.send(a);
   }
@@ -276,48 +279,83 @@
     if (p && p.o !== ME) {
       const opts = E.askOptions(v, p); if (!opts.length) return;
       const go = id => act({ k: 'ask', id, target: p.id });
-      if (opts.length === 1) return go(opts[0].id);                // only one ship can ask, so just ask
+      if (opts.length === 1 && !touch) return go(opts[0].id);                // only one ship can ask, so just ask
       return pop(x, y, p.t ? `Which ship asks this ${NAME[p.t][0]}?` : 'Which ship asks?', opts.map(o => {
         const q = v.pieces[o.id], side = q.y < p.y ? 'above' : q.y > p.y ? 'below' : q.x < p.x ? 'on the left' : 'on the right';
         return { t: o.t, label: `${cap(NAME[o.t][0])} ${side}${o.n > 1 ? `, in a group of ${o.n}` : ''}`, ids: E.defGroup(v, q).map(g => g.id), go: () => go(o.id) };
       }), true);
     }
     if (v.phase !== 'move') return;
-    if (p) sel = p.id === sel && !drag ? null : p.id;
-    else if (s && E.movesFor(v, s).some(c => c.x === x && c.y === y)) return act({ k: 'move', id: s.id, x, y });
-    else sel = null;
+    if (s && !p && E.movesFor(v, s).some(c => c.x === x && c.y === y)) {
+      if (store.get('sb-confirm') && !(pend && pend.x === x && pend.y === y)) { pend = { x, y }; return refresh(); }
+      return act({ k: 'move', id: s.id, x, y });
+    }
+    pend = null; sel = p && (p.id !== sel || drag) ? p.id : null;
     refresh();
   }
-  const cell = e => { const r = sea.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * 15), y = Math.floor((e.clientY - r.top) / r.height * 12); return E.inside(x, y) ? { x, y } : null; };
-  let down = null, before = null;
-  addEventListener('pointermove', e => {                           // the picked-up piece follows the pointer
-    if (!down || sel === null) return;
-    const s = (mode === 'setup' ? setup : match.view().pieces).find(p => p.id === sel), el = els.get(sel);
-    if (!el || s.x !== down.x || s.y !== down.y || s.o !== ME) return;
-    const dx = e.clientX - down.px, dy = e.clientY - down.py;
-    if (down.live || Math.hypot(dx, dy) > 5) { down.live = el; el.classList.add('drag'); el.style.transform = `translate(${dx}px,${dy}px)`; }
-  });
-  addEventListener('pointercancel', () => { if (down?.live) { down.live.classList.remove('drag'); down.live.style.transform = ''; } down = null; });
+  /* Pointer input, the same for mouse and touch. A tap acts when the finger lifts, and snaps to the nearest thing that
+     makes sense. Dragging a piece moves it (lifted above the finger); dragging water pans a zoomed board; two fingers zoom. */
+  const view = $('view'), fingers = new Map(); let down = null, pinch = null, zoom = 1;
+  const spot = e => { const r = sea.getBoundingClientRect(); return { fx: (e.clientX - r.left) / r.width * 15, fy: (e.clientY - r.top) / r.height * 12 }; };
+  const cellAt = p => { const x = Math.floor(p.fx), y = Math.floor(p.fy); return E.inside(x, y) ? { x, y } : null; };
+  const closest = (p, list, max) => { let best = null, d = max; for (const c of list) { const q = Math.hypot(c.x + .5 - p.fx, c.y + .5 - p.fy); if (q < d) { d = q; best = c; } } return best; };
+  const myTurn = () => { if (busy || mode !== 'play') return null; const v = match.view(); return v.actor === ME && v.winner === null && v.phase !== 'answer' ? v : null; };
+  function goals(v) { const s = sel !== null ? v.pieces[sel] : null; return s && v.phase === 'move' ? E.movesFor(v, s) : []; }
+  function snap(p) {                                               // which square did this tap mean?
+    const c = cellAt(p); if (!c || !touch) return c;
+    if (mode === 'setup') return at2(c.x, c.y) || sel !== null ? c : closest(p, setup, .95) || c;
+    const v = myTurn(); if (!v) return c;
+    const g = goals(v), t = E.targets(v, ME), hit = q => q.x === c.x && q.y === c.y;
+    if (g.some(hit) || t.some(hit) || v.pieces.some(q => q.alive && q.o === ME && hit(q))) return c;
+    return closest(p, [...g, ...t], 1.15) || closest(p, v.phase === 'move' ? E.side(v, ME) : [], .95) || c;
+  }
+  function setZoom(z, cx = view.clientWidth / 2, cy = view.clientHeight / 2) {
+    z = Math.max(1, Math.min(2.4, z)); if (z < 1.06) z = 1;
+    const px = (view.scrollLeft + cx) / zoom, py = (view.scrollTop + cy) / zoom; zoom = z;
+    sea.style.setProperty('--z', z); view.scrollLeft = px * z - cx; view.scrollTop = py * z - cy;
+    $('bZoom').textContent = z > 1 ? 'Whole board' : 'Zoom in'; $('bZoom').setAttribute('aria-pressed', z > 1); sizes();
+  }
+  const sizes = () => sea.classList.toggle('tiny', sea.clientWidth / 15 < 34);
+  const sizer = new ResizeObserver(() => { sizes(); if (view.clientWidth >= 860 && zoom > 1) setZoom(1); }); sizer.observe(view);
+  $('bZoom').onclick = () => { setZoom(zoom > 1 ? 1 : 44 / (sea.clientWidth / 15)); if (zoom > 1) look(7, mode === 'setup' ? 9 : 7); };
+  function look(x, y) { if (zoom > 1) { const c = sea.clientWidth / 15; view.scrollTo({ left: (x + .5) * c - view.clientWidth / 2, top: (y + .5) * c - view.clientHeight / 2, behavior: 'smooth' }); } }
+  const hover = c => { sea.querySelectorAll('.hov').forEach(h => h.remove()); if (c) { const m = document.createElement('div'); m.className = 'mk hov'; at(m, c.x, c.y); sea.append(m); } };
+  function dropDrag() { if (down?.live) { const el = down.live; el.style.transform = ''; setTimeout(() => el.classList.remove('drag'), 30); } hover(null); }
+
   sea.addEventListener('pointerdown', e => {
     if (e.target.closest('#pop') || e.button) return;
-    const c = cell(e); if (!c) return;
-    const had = cur; cur = null; down = { ...c, px: e.clientX, py: e.clientY }; if (had && !busy) refresh();
-    if (mode === 'setup') { before = sel; const p = at2(c.x, c.y); if (p) { sel = p.id; refresh(); } }   // decided on release: click or drag
-    else press(c.x, c.y);
+    touch = e.pointerType !== 'mouse'; fingers.set(e.pointerId, e);
+    if (fingers.size === 2) { dropDrag(); down = null; const [a, b] = [...fingers.values()]; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: zoom }; return; }
+    if (fingers.size > 2) return;
+    const p = spot(e), c = cellAt(p); if (!c) return;
+    if (cur) { cur = null; if (!busy) refresh(); }
+    down = { p, c, px: e.clientX, py: e.clientY, sl: view.scrollLeft, st: view.scrollTop, id: e.pointerId };
   });
-  addEventListener('pointerup', e => {
-    const d = down; down = null; if (!d) return;
-    const c = cell(e), same = c && c.x === d.x && c.y === d.y, el = d.live;
-    if (el) { el.style.transform = ''; setTimeout(() => el.classList.remove('drag'), 30); }
-    if (mode === 'setup') {
-      if (same) { if (!el) setupClick(c.x, c.y, before); return; }
-      const s = at2(d.x, d.y); if (s && c) drop(s, c.x, c.y, true);
-      return;
+  addEventListener('pointermove', e => {
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
+    if (pinch && fingers.size === 2) { const [a, b] = [...fingers.values()], r = view.getBoundingClientRect(); setZoom(pinch.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d, (a.clientX + b.clientX) / 2 - r.left, (a.clientY + b.clientY) / 2 - r.top); return; }
+    if (!down || e.pointerId !== down.id) return;
+    const dx = e.clientX - down.px, dy = e.clientY - down.py;
+    if (!down.live && !down.pan) {
+      if (Math.hypot(dx, dy) < (touch ? 9 : 5)) return;
+      const v = mode === 'play' ? myTurn() : null, here = q => q.x === down.c.x && q.y === down.c.y;
+      const p = mode === 'setup' ? (room?.info.ready ? null : setup.find(here)) : v && v.phase === 'move' ? E.side(v, ME).find(here) : null;
+      if (!p) { down.pan = true; return; }
+      sel = p.id; pend = null; closePop(); refresh(); down.live = els.get(p.id); down.live.classList.add('drag');
     }
-    if (!c || same || sel === null) return;
-    const s = match.view().pieces.find(p => p.id === sel);
-    if (s && s.x === d.x && s.y === d.y) press(c.x, c.y, true);     // dragged from one square to another
+    if (down.pan) { view.scrollLeft = down.sl - dx; view.scrollTop = down.st - dy; return; }
+    const w = sea.clientWidth / 15; down.live.style.transform = `translate(${dx}px,${dy - (touch ? Math.max(46, w * 1.2) : 0)}px) scale(${touch ? Math.max(1.25, 52 / w) : 1.08})`;
+    const p = spot(e); down.goal = mode === 'setup' ? cellAt(p) : closest(p, goals(match.view()), 1.3); hover(down.goal);
   });
+  const lift = e => {
+    fingers.delete(e.pointerId); if (pinch) { if (!fingers.size) pinch = null; return; }
+    const d = down; if (!d || e.pointerId !== d.id) return; dropDrag(); down = null;
+    if (e.type === 'pointercancel' || d.pan) return;
+    if (d.live) { if (!d.goal) return; if (mode === 'setup') { const s = setup.find(p => p.id === sel); if (s) drop(s, d.goal.x, d.goal.y, true); } else press(d.goal.x, d.goal.y, true); return; }
+    if (mode === 'setup' && room?.info.ready) return;
+    const c = snap(d.p); if (c) press(c.x, c.y);
+  };
+  addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
   sea.addEventListener('keydown', e => {
     if (e.target !== sea) { if (e.key === 'Escape' && mode === 'play' && match.view().phase !== 'answer') { closePop(); sea.focus(); } return; }
     const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
@@ -330,7 +368,7 @@
   const useSetup = list => { sel = null; setup = list.map((p, i) => ({ id: i, o: ME, t: p.t, x: p.x, y: p.y })); els.forEach(e => e.remove()); els.clear(); save(); refresh(); };
   const newSetup = () => useSetup(HOME);
   function reset() {
-    if (room) { room.close(true); room = null; history.replaceState(null, '', location.pathname); }
+    if (room) return goHome();
     if (match && !match.online) { match.off = true; match.keep(); }
     match = null; mode = 'setup'; busy = false; log = []; last = null; closePop(); sea.querySelectorAll('.say,.boom').forEach(b => b.remove()); showLog(); note('Place your fleet, then start the game.', 'sys'); newSetup(); }
   const clearBoard = () => { els.forEach(e => e.remove()); els.clear(); $('h1')?.remove(); $('h2')?.remove(); sel = null; };
@@ -347,44 +385,73 @@
   /* ---------- playing a friend ---------- */
   const foe = () => match?.online ? 'your friend' : 'the computer';
   const friendNote = () => match?.online ? match.info.friendReady ? ' Your friend is ready for another game.' : '' : '';
-  const again = () => match.online ? [btn('Play again', () => { match = null; mode = 'setup'; busy = false; log = []; last = null; clearBoard(); newSetup(); }, 'go'), btn('Leave', reset)] : [btn('New game', reset, 'go')];
-  function friendBox() {
-    const d = document.createElement('form'); d.className = 'friend';
-    d.innerHTML = '<strong>Play a friend</strong><button type="button" id="invite">Create invite link</button><span class="join"><input id="code" maxlength="5" placeholder="Room code" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Join</button></span><small>Finished games are saved without names, and the computer trains on them.</small>';
-    d.querySelector('#invite').onclick = async e => { e.target.disabled = true; try { const r = await fetch('api/room', { method: 'POST' }); enter((await r.json()).code); } catch { e.target.disabled = false; e.target.textContent = 'Try again'; } };
-    d.onsubmit = e => { e.preventDefault(); const c = d.querySelector('#code').value.trim().toUpperCase(); if (/^[A-Z]{5}$/.test(c)) enter(c); };
-    return d;
+  const again = () => match.online ? [btn('Play again', () => { match = null; mode = 'setup'; busy = false; log = []; last = null; clearBoard(); newSetup(); }, 'go'), btn('Close', goHome)] : [btn('New game', reset, 'go')];
+  let mine = [];                                                  // this browser's friend games, from the server
+  async function loadGames() {
+    if (!server) return;
+    try { const r = await fetch('api/me', { cache: 'no-store' }); mine = (await r.json()).games || []; } catch { return; }
+    const n = mine.filter(g => g.stage === 'playing' && g.yours && g.code !== room?.code).length;
+    $('bFriends').textContent = n ? `Friends (${n})` : 'Friends'; $('bFriends').classList.toggle('go', n > 0); listGames();
   }
-  function enter(code) {
-    if (!code) throw new Error('no room');
-    if (room) room.close(true); if (match && !match.online) match.off = true;
-    match = null; mode = 'setup'; busy = false; room = new OnlineMatch(code, onEvents); history.replaceState(null, '', '#' + code); refresh();
+  const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 2 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + (m < 2160 ? ' day ago' : ' days ago'); };
+  function listGames() {
+    $('games').replaceChildren(...mine.map(g => {
+      const li = document.createElement('li'), t = document.createElement('span'), b = document.createElement('b');
+      b.textContent = g.stage === 'playing' ? g.yours ? 'Your turn' : 'Friend’s turn' : g.stage === 'over' ? g.won === true ? 'You won' : g.won === false ? 'Your friend won' : 'Draw' : g.stage === 'stalemate' ? 'Stalemate' : 'Not started';
+      t.append(b, ` Room ${g.code}, ${g.turns ? `turn ${g.turns}, ` : ''}${ago(g.at)}`); li.append(t, btn('Open', () => { $('friends').close(); enter(g.code); }, g.stage === 'playing' && g.yours ? 'go' : '')); return li;
+    }));
+    $('noGames').hidden = mine.length > 0;
   }
-  function roomGone(text) { const r = room; room = null; if (r) r.close(); history.replaceState(null, '', location.pathname); reset(); status('Room closed', text, [btn('OK', refresh, 'go')]); }
+  function openFriends() { listGames(); $('friends').showModal(); loadGames(); }
+  $('bFriends').onclick = openFriends;
+  $('invite').onclick = async e => { const b = e.currentTarget; b.disabled = true; try { const r = await fetch('api/room', { method: 'POST' }), c = (await r.json()).code; if (!c) throw 0; $('friends').close(); enter(c); b.textContent = 'Create invite link'; } catch { b.textContent = 'Try again'; } b.disabled = false; };
+  $('join').onsubmit = e => { e.preventDefault(); const c = $('code').value.trim().toUpperCase(); if (/^[A-Z]{5}$/.test(c)) { $('friends').close(); enter(c); } };
+  const copier = (label, text) => { const c = btn(label, async () => { try { await navigator.clipboard.writeText(text); c.textContent = 'Copied'; } catch { c.textContent = text; c.style.overflowWrap = 'anywhere'; } }); return c; };
+  const inviteLink = () => location.origin + '/#' + room.code;
+  let asking = false;
+  function roomInfo() {                                           // under the board during a friend game
+    const box = $('room'); box.hidden = !(room && mode === 'play'); if (box.hidden) return;
+    const i = room.info, live = i.live, kids = [], p = t => { const e = document.createElement('p'); e.textContent = t; return e; };
+    kids.push(p('This game is saved after every move and never expires. To continue on another device, or if this browser forgets you, open your return link. Keep it to yourself.'));
+    if (i.key) kids.push(copier('Copy my return link', location.origin + '/#' + room.code + '-' + i.key));
+    if (live && !i.joined) kids.push(p('Your friend’s place is free. Send them the invite link again.'), copier('Copy invite link', inviteLink()));
+    else if (live && !i.friend) kids.push(asking ? btn('Yes, free my friend’s place', () => { asking = false; room.push({ t: 'readmit' }); }, 'fire') : btn('My friend can’t get back in', () => { asking = true; roomInfo(); }));
+    if (asking) kids.push(p('Whoever opens the invite link next will take over your friend’s side.'));
+    $('roomName').textContent = 'Room ' + room.code; $('roomBody').replaceChildren(...kids);
+  }
+  function enter(code, key) {
+    if (room) room.close(false); if (match && !match.online) match.off = true;
+    match = null; mode = 'setup'; busy = false; log = []; last = null; asking = false; clearBoard(); closePop(); room = new OnlineMatch(code, onEvents, key); history.replaceState(null, '', '#' + code); newSetup();
+  }
+  /* Put the friend game aside and go back to the computer game or the setup. Nothing is lost. */
+  function goHome() { if (room) { room.close(false); room = null; } match = null; busy = false; log = []; last = null; clearBoard(); closePop(); history.replaceState(null, '', location.pathname); boot(null); loadGames(); }
+  function roomGone(text) { goHome(); $('noGames').hidden = true; openFriends(); $('friendNote').textContent = text; }
   function roomSetup(left, s, old) {
-    const i = room.info, link = location.origin + '/#' + room.code, box = document.createElement('div'); box.className = 'friend';
+    const i = room.info, box = document.createElement('div'); box.className = 'friend';
     box.innerHTML = '<strong>Room <b id="roomCode"></b></strong>'; box.querySelector('b').textContent = room.code;
-    if (!i.joined) { const c = btn('Copy invite link', async () => { try { await navigator.clipboard.writeText(link); c.textContent = 'Link copied'; } catch { c.textContent = link; } }); box.append(c); }
+    if (!i.joined) box.append(copier('Copy invite link', inviteLink()));
     const p = document.createElement('small'); p.id = 'friendState';
     p.textContent = !room.up ? 'Connecting…' : !i.joined ? 'Send the link, or tell your friend the code. You can place your fleet while you wait.' : !i.friend ? 'Your friend has left the page.' : i.friendReady ? 'Your friend is ready.' : 'Your friend is here and placing their fleet.'; box.append(p);
-    if (i.ready) return status('Fleet ready', i.friend ? 'Waiting for your friend to finish placing their fleet.' : 'Waiting for your friend.', [btn('Change my fleet', () => room.push({ t: 'setup', list: null })), btn('Leave', reset), box]);
+    if (i.ready) return status('Fleet ready', i.friend ? 'Waiting for your friend to finish placing their fleet.' : 'Waiting for your friend.', [btn('Change my fleet', () => room.push({ t: 'setup', list: null })), btn('Close', goHome), box]);
     const go = btn('I’m ready', () => { if (!E.checkSetup(ME, setup)) return; sel = null; const list = setup.map(({ t, x, y }) => ({ t, x, y })); store.set('sb-setup', list); room.push({ t: 'setup', list }); }, 'go'); go.disabled = left > 0 || !room.up;
     status(left ? `${left} piece${left > 1 ? 's' : ''} to place` : 'Fleet placed', s ? `${cap(NAME[s.t][0])}: ${TIP[s.t]}` : 'Place your fleet, then press “I’m ready”.',
-      [...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [btn('Clear', newSetup)] : []), ...(old && left === 51 ? [btn('Use last fleet', () => useSetup(old))] : []), go, btn('Leave', reset), box]);
+      [...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [btn('Clear', newSetup)] : []), ...(old && left === 51 ? [btn('Use last fleet', () => useSetup(old))] : []), go, btn('Close', goHome), box]);
   }
   async function online(m, msg) {                                 // messages from the server, one at a time
     if (m !== room) return;
-    if (msg.t === 'room') { const was = m.info; m.info = msg; if (mode === 'play' && was.friend && !msg.friend) note('Your friend left the page.', 'sys'); if (!busy) refresh(); }
+    if (msg.t === 'room') { const was = m.info; m.info = msg; if (msg.key) { const k = store.get('sb-keys') || {}; k[m.code] = msg.key; store.set('sb-keys', k); m.keys = [msg.key]; } if (mode === 'play' && was.friend && !msg.friend) note('Your friend left the page.', 'sys'); if (!busy) refresh(); }
     else if (msg.t === 'left') { note('Your friend left the room.', 'sys'); if (mode === 'play') { match = null; mode = 'setup'; busy = false; last = null; clearBoard(); closePop(); newSetup(); } }
     else if (msg.t === 'start') { m.v = msg.view; m.info.ready = m.info.friendReady = false; closePop(); clearBoard(); mode = 'play'; match = m; busy = false; last = null; log = []; note(msg.view.turn === ME ? 'You won the toss and go first.' : 'Your friend won the toss and goes first.', 'sys'); refresh(); }
     else if (msg.t === 'sync') { m.v = msg.view; busy = false; closePop(); if (mode !== 'play') { clearBoard(); mode = 'play'; match = m; note('You’re back in the game.', 'sys'); } refresh(); }
     else if (msg.t === 'events' && match === m) { m.v = msg.view; await onEvents(msg.ev); }
   }
-  let sure = 0;
   $('bNew').onclick = () => {
+    if (room) return goHome();
     if (mode === 'play' && match.view().winner === null && Date.now() - sure > 4000) { sure = Date.now(); $('bNew').textContent = 'Abandon game?'; setTimeout(() => { $('bNew').textContent = 'New game'; }, 4000); return; }
     sure = 0; $('bNew').textContent = 'New game'; reset();
   };
+  $('confirm').checked = !!store.get('sb-confirm'); $('confirm').onchange = e => store.set('sb-confirm', e.target.checked);
+  for (const d of ['friends']) { $(d).onclick = e => { if (e.target === $(d)) $(d).close(); }; $('bFriendsClose').onclick = () => $(d).close(); $(d).addEventListener('close', () => { $('friendNote').textContent = ''; }); }
   $('bRules').onclick = () => $('rules').showModal(); $('bClose').onclick = () => $('rules').close();
   $('rules').onclick = e => { if (e.target === $('rules')) $('rules').close(); };
   $('ranks').innerHTML = ['BB', 'CR', 'DD', 'FR', 'TB', 'MS', 'SB'].map(t => `<span class="t-${t}">${icon(t)}${E.RANK[t] + 1} ${cap(NAME[t][0])}</span>`).join('');
@@ -401,9 +468,11 @@
   async function findServer() {
     if (!/^http/.test(location.protocol)) return;
     try { const r = await fetch('api/model'); if (!r.ok || !/json/.test(r.headers.get('content-type'))) return; const m = await r.json(); server = true; model = m && m.version ? m : null; } catch { return; }
-    const code = location.hash.slice(1).toUpperCase();
-    if (/^[A-Z]{5}$/.test(code)) enter(code); else if (mode === 'setup') refresh();
-    addEventListener('hashchange', () => { const c = location.hash.slice(1).toUpperCase(); if (/^[A-Z]{5}$/.test(c) && c !== room?.code) enter(c); });
+    $('bFriends').hidden = false; await loadGames();                // also renews the cookie that recognises this browser
+    const open = () => { const m = location.hash.match(/^#([a-z]{5})(?:-([a-z0-9]{16,64}))?$/i); if (m && (m[2] || m[1].toUpperCase() !== room?.code)) { enter(m[1].toUpperCase(), m[2]); return true; } };
+    if (!open() && mode === 'setup') refresh();
+    addEventListener('hashchange', open);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadGames(); if (room && !room.up && !room.off) { room.tries = 0; } } });
   }
   const hot = window.claude?.hot;
   hot?.snapshot?.(snapshot);

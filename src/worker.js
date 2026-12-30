@@ -1,5 +1,7 @@
 /* The online server.
    Room    one object per invite code: holds the game, checks every move, sends each player only what they may see.
+           A game that has started is never deleted. Players are recognised by a cookie the server sets, by the key in
+           their private return link, or by what their browser remembers. A copy of every room is kept in Archive.
    Archive one object for everything: stores finished games and the trained computer.
    Trainer one object: every night it studies the new games and trains, a few seconds at a time (src/learn.js). */
 import { DurableObject } from 'cloudflare:workers';
@@ -7,7 +9,9 @@ import E from '../public/engine.js';
 import L from './learn.js';
 
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';               // no I, L or O: easy to misread
-const CODE = /^[A-HJKMNP-Z]{5}$/, WEEK = 7 * 864e5, MAX_GAME = 400_000;
+const CODE = /^[A-HJKMNP-Z]{5}$/, DAY = 864e5, MAX_GAME = 400_000;
+const KEY = /^[a-z0-9]{16,64}$/, newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('');
+const device = req => (req.headers.get('cookie') || '').match(/(?:^|;\s*)sb=([a-z0-9]{32})(?:;|$)/)?.[1] || null;
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 
 export default {
@@ -16,6 +20,10 @@ export default {
     const origin = req.headers.get('origin');
     if (origin && new URL(origin).host !== url.host) return json({ error: 'other site' }, 403);
 
+    if (path === '/api/me' && req.method === 'GET') {        // this browser's friend games; renews the cookie for 400 days
+      const id = device(req) || newKey();
+      return json({ games: device(req) ? await archive().games(id) : [] }, 200, { 'set-cookie': `sb=${id}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Lax${url.protocol === 'https:' ? '; Secure' : ''}` });
+    }
     if (path === '/api/room' && req.method === 'POST') {
       for (let i = 0; i < 8; i++) {
         const code = [...crypto.getRandomValues(new Uint32Array(5))].map(n => LETTERS[n % LETTERS.length]).join('');
@@ -45,6 +53,8 @@ export class Archive extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env); this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS games (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, at INTEGER, game TEXT)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, at INTEGER, info TEXT, room TEXT)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS seats (device TEXT, code TEXT, seat INTEGER, PRIMARY KEY (device, code))');
     this.sql.exec('CREATE TABLE IF NOT EXISTS models (version INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, model TEXT)');
   }
   add(kind, game) {
@@ -54,6 +64,18 @@ export class Archive extends DurableObject {
   }
   list(after) { return this.sql.exec('SELECT id, kind, at, game FROM games WHERE id > ? ORDER BY id LIMIT 10', after).toArray(); }
   model() { const r = this.sql.exec('SELECT model FROM models ORDER BY version DESC LIMIT 1').toArray()[0]; return r ? JSON.parse(r.model) : null; }
+  /* friend rooms: a second copy, and who sits where */
+  keepRoom(code, info, room) { this.sql.exec('INSERT OR REPLACE INTO rooms (code, at, info, room) VALUES (?, ?, ?, ?)', code, Date.now(), info, room); }
+  getRoom(code) { return this.sql.exec('SELECT room FROM rooms WHERE code = ?', code).toArray()[0]?.room || null; }
+  dropRoom(code) { this.sql.exec('DELETE FROM rooms WHERE code = ?', code); this.sql.exec('DELETE FROM seats WHERE code = ?', code); }
+  sit(id, code, seat) { this.sql.exec('INSERT OR REPLACE INTO seats (device, code, seat) VALUES (?, ?, ?)', id, code, seat); }
+  seatOf(id, code) { return this.sql.exec('SELECT seat FROM seats WHERE device = ? AND code = ?', id, code).toArray()[0]?.seat ?? -1; }
+  stand(code, seat) { this.sql.exec('DELETE FROM seats WHERE code = ? AND seat = ?', code, seat); }
+  games(id) {
+    return this.sql.exec('SELECT s.code, s.seat, r.at, r.info FROM seats s JOIN rooms r ON r.code = s.code WHERE s.device = ? ORDER BY r.at DESC LIMIT 40', id).toArray().map(r => {
+      const i = JSON.parse(r.info); return { code: r.code, at: r.at, stage: i.stage, turns: i.turns, yours: i.actor === r.seat, won: i.winner === null ? null : i.winner === r.seat };
+    });
+  }
   newest() { return this.sql.exec('SELECT COALESCE(MAX(id), 0) AS n FROM games').one().n; }
   setModel(text) { JSON.parse(text); return this.sql.exec('INSERT INTO models (at, model) VALUES (?, ?) RETURNING version', Date.now(), text).one().version; }
 }
@@ -63,22 +85,35 @@ export class Room extends DurableObject {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room') || null; });
   }
+  archive() { return this.env.ARCHIVE.get(this.env.ARCHIVE.idFromName('main')); }
   async open(code) {
-    if (this.r) return false;
+    if (this.r || await this.archive().getRoom(code)) return false;
     this.r = { code, tokens: [null, null], ready: [null, null], state: null, rec: null, saved: false }; await this.save(); return true;
   }
-  async save() { await this.ctx.storage.put('room', this.r); await this.ctx.storage.setAlarm(Date.now() + WEEK); }
-  async alarm() { this.r = null; for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'expired'); await this.ctx.storage.deleteAll(); }
+  /* Written to disk before anyone sees a move, then copied to Archive. A running game has no expiry at all;
+     rooms where no game was started go after 60 days, finished ones after 180. */
+  async save() {
+    const r = this.r, db = this.ctx.storage; await db.put('room', r);
+    if (this.live()) await db.deleteAlarm(); else await db.setAlarm(Date.now() + (r.state ? 180 : 60) * DAY);
+    const info = { stage: !r.state ? 'setup' : r.state.winner !== null ? 'over' : E.stuck(r.state) ? 'stalemate' : 'playing', turns: r.state ? r.state.n : 0, actor: this.live() ? E.actor(r.state) : null, winner: r.state ? r.state.winner : null };
+    this.ctx.waitUntil(this.archive().keepRoom(r.code, JSON.stringify(info), JSON.stringify(r)).catch(e => console.error('copy failed', e)));
+  }
+  async alarm() {
+    if (!this.r || this.live()) return;                      // never delete a running game
+    await this.archive().dropRoom(this.r.code); this.r = null; for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'expired'); await this.ctx.storage.deleteAll(); }
 
-  fetch() {
+  async fetch(req) {
+    const code = new URL(req.url).pathname.slice(-5);
+    if (!this.r) { const copy = await this.archive().getRoom(code); if (copy) { this.r = JSON.parse(copy); await this.ctx.storage.put('room', this.r); } }   // restore from the second copy
+    const id = device(req);
     const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(server); server.serializeAttachment({ id });
     return new Response(null, { status: 101, webSocket: client });
   }
   seats(seat) { return this.ctx.getWebSockets().filter(ws => ws.readyState === 1 && ws.deserializeAttachment()?.seat === seat); }
   tell(seat, msg) { const text = JSON.stringify(msg); for (const ws of this.seats(seat)) try { ws.send(text); } catch { } }
   live() { return !!this.r.state && this.r.state.winner === null && !E.stuck(this.r.state); }
-  lobby(seat) { return { t: 'room', code: this.r.code, friend: this.seats(1 - seat).length > 0, joined: !!this.r.tokens[1 - seat], ready: !!this.r.ready[seat], friendReady: !!this.r.ready[1 - seat] }; }
+  lobby(seat) { return { t: 'room', code: this.r.code, friend: this.seats(1 - seat).length > 0, joined: !!this.r.tokens[1 - seat], ready: !!this.r.ready[seat], friendReady: !!this.r.ready[1 - seat], live: this.live(), key: this.r.tokens[seat] }; }
   view(seat) { const v = E.view(this.r.state, seat); return seat ? E.flipView(v) : v; }   // both players sit at the bottom
 
   async webSocketMessage(ws, text) {
@@ -86,10 +121,11 @@ export class Room extends DurableObject {
     if (m.t === 'ping') return ws.send('{"t":"pong"}');
     const r = this.r; if (!r) return ws.close(4004, 'missing');
     if (m.t === 'hello') {
-      const token = String(m.token || ''); if (!/^[a-z0-9]{16,64}$/.test(token)) return ws.close(4000, 'bad');
-      let seat = r.tokens.indexOf(token); if (seat < 0) seat = r.tokens.indexOf(null);
-      if (seat < 0) return ws.close(4001, 'full');
-      r.tokens[seat] = token; ws.serializeAttachment({ seat }); await this.save();
+      const { id } = ws.deserializeAttachment() || {}, keys = [].concat(m.token || [], m.keys || []).map(String).filter(k => KEY.test(k)).slice(0, 4);
+      let seat = -1; for (const k of keys) if (seat < 0) seat = r.tokens.indexOf(k);          // return link or remembered key
+      if (seat < 0 && id) { seat = await this.archive().seatOf(id, r.code); if (seat >= 0 && !r.tokens[seat]) seat = -1; }   // the cookie
+      if (seat < 0) { seat = r.tokens.indexOf(null); if (seat < 0) return ws.close(4001, 'full'); r.tokens[seat] = newKey(); }
+      ws.serializeAttachment({ id, seat }); if (id) await this.archive().sit(id, r.code, seat); await this.save();
       for (const s of [0, 1]) this.tell(s, this.lobby(s));
       if (r.state) ws.send(JSON.stringify({ t: 'sync', view: this.view(seat) }));
       return;
@@ -124,15 +160,20 @@ export class Room extends DurableObject {
       for (const s of [0, 1]) { const e = E.viewEvents(ev, s); this.tell(s, { t: 'events', ev: s ? E.flipEvents(e) : e, view: this.view(s) }); }
       return;
     }
+    if (m.t === 'readmit' && r.tokens[1 - seat] && !this.seats(1 - seat).length) {   // the friend lost every way back in: free their seat
+      r.tokens[1 - seat] = null; await this.archive().stand(r.code, 1 - seat); await this.save(); this.tell(seat, this.lobby(seat)); return;
+    }
     if (m.t === 'leave') {
-      await this.finish(true); r.tokens[seat] = null; r.ready = [null, null]; r.state = null; r.rec = null;
-      ws.serializeAttachment(null); await this.save(); this.tell(1 - seat, { t: 'left' }); this.tell(1 - seat, this.lobby(1 - seat));
+      if (this.live()) return;                               // a running game can only be put aside, never dropped
+      await this.archive().stand(r.code, seat); if (r.state) return;     // finished game: only off this player's list
+      r.tokens[seat] = null; r.ready = [null, null];
+      ws.serializeAttachment({}); await this.save(); this.tell(1 - seat, { t: 'left' }); this.tell(1 - seat, this.lobby(1 - seat));
     }
   }
-  async finish(leaving) {                                    // keep the game for training, once
-    const r = this.r; if (!r.rec || r.saved || (r.state.winner === null && !leaving) || r.rec.acts.length < 40) return;
+  async finish() {                                    // keep the game for training, once
+    const r = this.r; if (!r.rec || r.saved || r.state.winner === null || r.rec.acts.length < 40) return;
     r.saved = true; r.rec.winner = r.state.winner;
-    try { await this.env.ARCHIVE.get(this.env.ARCHIVE.idFromName('main')).add('pvp', JSON.stringify(r.rec)); } catch { r.saved = false; }
+    try { await this.archive().add('pvp', JSON.stringify(r.rec)); } catch { r.saved = false; }
   }
   webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch { } this.gone(ws); }
   webSocketError(ws) { this.gone(ws); }
