@@ -285,7 +285,7 @@
     if (p && p.o !== ME) {
       const opts = E.askOptions(v, p); if (!opts.length) return;
       const go = id => act({ k: 'ask', id, target: p.id });
-      if (opts.length === 1 && !touch) return go(opts[0].id);                // only one ship can ask, so just ask
+      if (opts.length === 1 && !(touch && store.get('sb-confirm'))) return go(opts[0].id);                // only one ship can ask, so just ask
       return pop(x, y, p.t ? `Which ship asks this ${NAME[p.t][0]}?` : 'Which ship asks?', opts.map(o => {
         const q = v.pieces[o.id], side = q.y < p.y ? 'above' : q.y > p.y ? 'below' : q.x < p.x ? 'on the left' : 'on the right';
         return { t: o.t, label: `${cap(NAME[o.t][0])} ${side}${o.n > 1 ? `, in a group of ${o.n}` : ''}`, ids: E.defGroup(v, q).map(g => g.id), go: () => go(o.id) };
@@ -313,7 +313,7 @@
     const v = myTurn(); if (!v) return c;
     const g = goals(v), t = E.targets(v, ME), hit = q => q.x === c.x && q.y === c.y;
     if (g.some(hit) || t.some(hit) || v.pieces.some(q => q.alive && q.o === ME && hit(q))) return c;
-    return closest(p, [...g, ...t], 1.15) || closest(p, v.phase === 'move' ? E.side(v, ME) : [], .95) || c;
+    return closest(p, g, 1.15) || closest(p, t, .8) || closest(p, v.phase === 'move' ? E.side(v, ME) : [], .95) || c;
   }
   function setZoom(z, cx = view.clientWidth / 2, cy = view.clientHeight / 2) {
     z = Math.max(1, Math.min(2.4, z)); if (z < 1.06) z = 1;
