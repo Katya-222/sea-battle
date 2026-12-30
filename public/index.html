@@ -33,18 +33,18 @@ main{display:grid;grid-template-columns:auto minmax(0,360px);justify-content:cen
 #deck{--b:calc(min(100vw - 5vw - 24px - 360px,(100vh - 126px)*1.25,1080px)/15);position:relative;width:calc(var(--b)*15);min-width:calc(var(--b)*15)}
 #view{overflow:hidden;border-radius:10px;box-shadow:0 0 0 7px var(--deep),0 18px 40px #0007}
 #bZoom{display:none}
-#sea{--c:calc(var(--b)*var(--z,1));position:relative;width:calc(var(--c)*15);height:calc(var(--c)*12);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;cursor:pointer;outline-offset:-3px;}
+#sea{--cw:calc(var(--bw,var(--b))*var(--z,1));--ch:calc(var(--bh,var(--b))*var(--z,1));--c:min(var(--cw),var(--ch));position:relative;width:calc(var(--cw)*15);height:calc(var(--ch)*12);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;cursor:pointer;outline-offset:-3px;}
 #sea,#mini{background:linear-gradient(var(--line) 1px,transparent 1px) 0 -1px/100% calc(100%/12),linear-gradient(90deg,var(--line) 1px,transparent 1px) -1px 0/calc(100%/15) 100%,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60' fill='none' stroke='%23fff' stroke-opacity='.09' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M8 16q7-7 14 0t14 0M66 44q7-7 14 0t14 0t14 0M74 10q5-5 10 0t10 0M14 50q5-5 10 0'/%3E%3C/svg%3E"),radial-gradient(ellipse at 50% 50%,transparent 55%,#04222b59),linear-gradient(#125565,#1b7082 33.2%,#2e9aab 33.4%,#2790a2 66.6%,#1d7f92 66.8%,#14616f)}
 .pc,.mk{position:absolute;width:calc(100%/15);height:calc(100%/12);left:calc(var(--x)*100%/15);top:calc(var(--y)*100%/12);pointer-events:none}
 .pc{transition:left .28s,top .28s;padding:calc(var(--c)*.055);z-index:2}
-.pc>i{position:relative;font-style:normal;display:grid;place-items:center;width:100%;height:100%;border-radius:14%;background:linear-gradient(#fff,#eef4f5);color:var(--ink);box-shadow:inset 0 calc(var(--c)*-.055) 0 #b4c9cf,0 2px 4px #0006}
+.pc>i{position:relative;font-style:normal;display:grid;place-items:center;width:100%;height:100%;border-radius:calc(var(--c)*.13);background:linear-gradient(#fff,#eef4f5);color:var(--ink);box-shadow:inset 0 calc(var(--c)*-.055) 0 #b4c9cf,0 2px 4px #0006}
 .pc.ship svg{color:var(--k)}
 .pc.foe>i{border:max(2px,calc(var(--c)*.07)) solid var(--red);box-shadow:0 2px 4px #0006}
 .pc.foe.hid>i{background:linear-gradient(#dc3b33,#c92c26);border:0;box-shadow:inset 0 calc(var(--c)*-.055) 0 var(--red2),0 2px 4px #0006}
-.pc.foe.hid>i::before{content:"";width:42%;aspect-ratio:1;border:max(1.5px,calc(var(--c)*.04)) solid #ffffff73;transform:rotate(45deg)}
+.pc.foe.hid>i::before{content:"";width:calc(var(--c)*.38);aspect-ratio:1;border:max(1.5px,calc(var(--c)*.04)) solid #ffffff73;transform:rotate(45deg)}
 .pc.foe.hid.mv>i::before{background:#ffffffa8}
 .pc.fort>i{background:#e9cf94;color:#4b3512;box-shadow:inset 0 calc(var(--c)*-.055) 0 #c5a45c,0 2px 4px #0006}.pc.foe.fort>i{box-shadow:0 2px 3px #0005}
-.pc svg{width:90%;height:auto;display:block}
+.pc svg{width:90%;height:auto;max-height:94%;display:block}
 .tiny .pc b{display:none}.tiny .pc svg{width:98%}.tiny .pc.foe:not(.hid)>i{background:#fff}
 .pc b{position:absolute;right:3px;top:0;font-size:max(10px,calc(var(--c)*.26));line-height:1.25;font-weight:700}
 .pc.sel>i{outline:3px solid var(--yellow)}
@@ -56,8 +56,8 @@ main{display:grid;grid-template-columns:auto minmax(0,360px);justify-content:cen
 @keyframes sink{0%{transform:scale(1)}20%{transform:scale(1.15)}100%{transform:scale(.3) rotate(25deg);opacity:0}}
 .pc.drag{z-index:8;transition:none}.pc.drag>i{box-shadow:0 8px 14px #0008}
 .hint{position:absolute;left:0;right:0;text-align:center;font-weight:600;font-size:clamp(13px,calc(var(--c)*.36),19px);pointer-events:none;padding:0 8px}
-.mk.to{background:#ffd53d2e}.mk.to::before{content:"";position:absolute;inset:32%;border-radius:50%;background:var(--yellow);box-shadow:0 1px 3px #0006}
-.mk.hov{z-index:7;border-radius:14%;background:#ffd53d66;box-shadow:inset 0 0 0 3px var(--yellow)}
+.mk.to{background:#ffd53d2e}.mk.to::before{content:"";position:absolute;left:50%;top:50%;width:calc(var(--c)*.36);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:var(--yellow);box-shadow:0 1px 3px #0006}
+.mk.hov{z-index:7;border-radius:calc(var(--c)*.13);background:#ffd53d66;box-shadow:inset 0 0 0 3px var(--yellow)}
 .mk.cur{outline:3px dashed var(--white);outline-offset:-3px;z-index:6}
 .mk.was{background:#ffffff30;z-index:1}
 .boom{position:absolute;border-radius:50%;background:radial-gradient(#fff,var(--yellow) 35%,var(--red) 65%,transparent 71%);z-index:7;pointer-events:none;animation:boom 1s forwards}
@@ -69,7 +69,7 @@ main{display:grid;grid-template-columns:auto minmax(0,360px);justify-content:cen
 #pop button{display:flex;align-items:center;width:100%;margin-top:8px;color:var(--ink);border-color:var(--ink);text-align:left}
 #pop button .chip{margin-right:10px}
 #pop button:hover,#pop button:focus-visible{background:var(--yellow)}
-aside{display:grid;gap:18px}
+aside{display:grid;gap:18px}#drawer{display:contents}#dText,#extra,#pick,#bMore,#bFull{display:none}
 #stat{background:var(--deep);border-radius:8px;padding:16px;min-height:158px}
 #stat h2{font-size:26px}#stat p{margin:8px 0 0;color:var(--soft)}
 .friend{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;margin-top:6px;padding-top:14px;border-top:1px solid #ffffff24}.friend strong{width:100%}.friend small{width:100%;font-size:14px;color:var(--soft)}
@@ -81,7 +81,7 @@ aside{display:grid;gap:18px}
 <div id="deck"><div id="view"><div id="sea" tabindex="0" role="application" aria-label="Sea board, 15 by 12. Use the arrow keys to move the cursor and Enter to select."></div></div><button id="bZoom" aria-pressed="false">Zoom in</button></div>
 <aside>
 <section id="stat"><h2 id="sHead" aria-live="polite">Arrange your fleet</h2><p id="sText" aria-live="polite"></p>
-<div class="row" id="acts"></div></section>
+<div id="pick"></div><div class="row" id="acts"></div></section>
 
 <style>
 #fleet{width:100%;border-collapse:collapse}
@@ -95,9 +95,12 @@ aside{display:grid;gap:18px}
 #log{height:120px;overflow-y:auto;margin:0;padding:12px 14px;background:var(--deep);border-radius:8px;list-style:none;font-size:15px}
 #log li{padding:3px 0 3px 12px;border-left:4px solid var(--white);margin-bottom:5px}#log li.foe{border-color:var(--red)}#log li.sys{border-color:var(--yellow)}
 </style>
+<div id="drawer"><p id="dText"></p><div id="extra" class="row"></div>
 <ol id="log" aria-label="Game log" tabindex="0"></ol>
 <table id="fleet"><thead><tr><th>Pieces left</th><th>You</th><th>Enemy</th></tr></thead><tbody></tbody></table>
 <details id="room" hidden><summary id="roomName">Room</summary><div id="roomBody"></div></details>
+<button id="bFull" hidden>Full screen</button></div>
+<button id="bMore" aria-expanded="false">More</button>
 </aside>
 </main>
 
@@ -132,13 +135,27 @@ label.opt{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:6
  .say{font-size:15px}
 }
 @media(max-width:860px) and (max-height:700px){#log{height:34px;padding-block:4px}#stat{min-height:0;padding-block:10px 8px}}
-/* phones held sideways: board on the left at full height, everything else beside it */
-@media(max-height:520px) and (min-width:560px){
- header{position:absolute;right:env(safe-area-inset-right);top:0;background:none;padding:6px 8px;z-index:5}header h1{display:none}header button{font-size:14px;padding:4px 10px;min-height:40px;border-width:1px}
- main{grid-template-columns:auto minmax(0,1fr);gap:10px;padding:0 max(8px,env(safe-area-inset-right)) 0 env(safe-area-inset-left);height:100dvh}
- #view{width:auto;max-height:none;border-radius:0}#deck{--b:calc(100dvh/12)}#bZoom{display:none}
- aside{height:100dvh;overflow-y:auto;padding-top:52px;align-content:start}#stat{min-height:0;padding:6px 8px}#stat h2{padding:0;min-height:0}
- #pop{left:auto!important;width:min(300px,calc(100vw - 100dvh*1.25 - 24px))}
+/* phones held sideways: the sea fills the screen, a slim strip of buttons sits under the right thumb,
+   and everything else is in a drawer that swipes in from the right */
+@media(max-height:520px) and (min-width:560px) and (orientation:landscape){
+ html,body{height:100%;overflow:hidden;overscroll-behavior:none}body{background:#17697b}
+ body>header{display:none}
+ main{--strip:calc(90px + env(safe-area-inset-right));display:block;padding:0;height:100dvh}
+ #deck{--bw:calc((100vw - var(--strip) - env(safe-area-inset-left))/15);--bh:calc(100dvh/12);position:absolute;left:env(safe-area-inset-left);top:0;width:calc(var(--bw)*15);min-width:0;height:100dvh}
+ #view{width:100%;height:100%;max-height:none;border-radius:0;box-shadow:none}#bZoom{display:none}
+ aside{position:fixed;right:0;top:0;bottom:0;width:calc(90px + env(safe-area-inset-right));padding:8px calc(6px + env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) 6px;background:var(--deep);display:flex;flex-direction:column;gap:6px;z-index:15;touch-action:pan-y}
+ #stat{flex:1;display:flex;flex-direction:column;min-height:0;padding:0;background:none;border-radius:0}#stat h2{display:block;font-size:15px;line-height:1.15;min-height:0;padding:0;text-align:center}#stat p{display:none}
+ #pick{display:grid;justify-items:center;gap:2px;font-size:13px;line-height:1.1;font-weight:600;text-align:center;margin-top:8px;min-height:42px}
+ #acts{flex:1;display:flex;flex-direction:column;flex-wrap:nowrap;justify-content:flex-end;gap:6px;margin:0;overflow-y:auto}#acts button{flex:none;width:100%;min-height:44px;padding:4px;font-size:14px;line-height:1.1;border-width:1px}#acts .fire{min-height:38px}
+ #acts .go{min-height:56px}
+ #bMore{display:block;flex:none;padding:4px;font-size:14px;border-width:1px}#bMore.dot::after{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--yellow);margin-left:6px}
+ #drawer{display:flex;flex-direction:column;gap:12px;position:fixed;top:0;bottom:0;right:0;width:min(420px,72vw);padding:10px calc(14px + env(safe-area-inset-right)) 14px 14px;background:var(--page);box-shadow:-10px 0 40px #000a;overflow-y:auto;overscroll-behavior:contain;transform:translateX(105%);visibility:hidden;transition:transform .22s,visibility .22s;z-index:25;touch-action:pan-y}
+ .open #drawer{transform:none;visibility:visible}.open::before{content:"";position:fixed;inset:0;background:#031c2399;z-index:24}
+ #drawer header{padding:0;background:none;gap:6px}#drawer header h1{display:none}#drawer header button{flex:1;font-size:14px;padding:4px 8px;border-width:1px}
+ #dText{display:block;margin:0;color:var(--soft)}#extra{display:flex;margin:0}#extra:empty,#dText:empty{display:none}#bFull:not([hidden]){display:block;flex:none}
+ #log{flex:none;height:84px;border-radius:8px}#fleet{border-radius:8px}#room{border-radius:8px;flex:none}
+ #pop{top:8px!important;bottom:auto;left:auto!important;right:calc(98px + env(safe-area-inset-right));width:min(290px,44vw);max-height:calc(100dvh - 16px);overflow-y:auto;border-radius:12px}#pop.left{right:auto;left:calc(8px + env(safe-area-inset-left))!important}#pop p{font-size:16px;margin-bottom:4px}#pop button{min-height:46px;margin-top:6px;padding:6px 12px}
+ dialog{max-height:calc(100dvh - 12px)}
 }
 </style>
 <dialog id="friends" aria-labelledby="fT"><div class="in">

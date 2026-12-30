@@ -100,9 +100,9 @@
   }
   function place(el, x, y) {                                       // keep pop-ups inside the board
     sea.append(el);
-    const c = sea.clientWidth / 15, w = el.offsetWidth, h = el.offsetHeight;
+    const c = sea.clientWidth / 15, r = sea.clientHeight / 12, w = el.offsetWidth, h = el.offsetHeight;
     el.style.left = Math.max(0, Math.min(sea.clientWidth - w, (x + .5) * c - w / 2)) + 'px';
-    el.style.top = (y >= 6 ? y * c - h - 8 : (y + 1) * c + 8) + 'px';
+    el.style.top = (y >= 6 ? y * r - h - 8 : (y + 1) * r + 8) + 'px';
   }
   function bubble(text, x, y, ms) { const b = document.createElement('div'); b.className = 'say'; b.textContent = text; place(b, x, y); setTimeout(() => b.remove(), ms); }
   function boom(x, y, r) { const b = document.createElement('div'); b.className = 'boom'; const c = 100 / 15, d = 100 / 12; b.style.cssText = `left:${(x - r) * c}%;top:${(y - r) * d}%;width:${(2 * r + 1) * c}%;height:${(2 * r + 1) * d}%`; sea.append(b); setTimeout(() => b.remove(), 1000); }
@@ -118,15 +118,19 @@
       b.onclick = () => { ring(o.ids, false); closePop(); o.go(); sea.focus({ preventScroll: true }); }; d.append(b);
     }
     if (cancel) { const b = document.createElement('button'); b.textContent = 'Cancel'; b.onclick = () => { closePop(); sea.focus({ preventScroll: true }); }; d.append(b); }
-    place(d, x, y);
+    place(d, x, y); d.classList.toggle('left', x >= 8);             // sideways phones: on the far side from the piece
     const c = sea.clientWidth / 15;                                // on a wide board sit beside the piece, so its neighbours stay visible
     if (c > 38) { d.style.left = (x < 8 ? (x + 2.15) * c : (x - 1.15) * c - d.offsetWidth) + 'px'; d.style.top = Math.max(0, Math.min(sea.clientHeight - d.offsetHeight, (y + .5) * c - d.offsetHeight / 2)) + 'px'; }
     d.querySelector('button').focus({ preventScroll: true });
   }
+  const sideways = matchMedia('(max-height:520px) and (min-width:560px) and (orientation:landscape)');
+  const more = b => { b.more = true; return b; };                  // on a sideways phone this one goes in the drawer
+  const drawer = on => { document.querySelector('aside').classList.toggle('open', on); $('bMore').setAttribute('aria-expanded', on); };
+  const dot = () => $('bMore').classList.toggle('dot', $('bFriends').classList.contains('go') || !!(room && (room.info.copyAsk || (mode === 'setup' && !room.info.joined))));
   function status(h, t, acts = []) {
     document.title = (mode === 'play' && /^(Your turn|“Who)/.test(h) ? '● ' : '') + 'Sea Battle';
     $('bNew').textContent = room ? 'Close' : Date.now() - sure < 4000 ? 'Abandon game?' : 'New game'; roomInfo();
-    $('sHead').textContent = h; $('sText').textContent = matchMedia('(pointer:coarse)').matches ? t.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap') : t; $('acts').replaceChildren(...acts);
+    $('sHead').textContent = h; $('sText').textContent = matchMedia('(pointer:coarse)').matches ? t.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap') : t; $('dText').textContent = $('sText').textContent; const extra = b => sideways.matches && b.more; $('acts').replaceChildren(...acts.filter(b => !extra(b))); $('extra').replaceChildren(...acts.filter(extra)); dot();
   }
   const btn = (label, go, cls = '') => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = go; return b; };
   function fleet(v) {
@@ -136,6 +140,7 @@
     [heads[0].textContent, heads[1].textContent, heads[2].textContent] = setupNow ? ['Your fleet', 'In tray', 'Placed'] : ['Pieces left', 'You', 'Enemy'];
     const list = setupNow ? setup : v.pieces, pick = !setupNow && v.phase === 'answer' && v.actor === ME ? v.q.target : sel;
     const on = pick !== null ? list.find(p => p.id === pick)?.t : null;       // type of the selected piece
+    $('pick').innerHTML = on ? chip(on) + cap(NAME[on][0]) : '';
     $('fleet').tBodies[0].innerHTML = TYPES.map(t => { const a = left(0, t), b = left(1, t); return `<tr${t === on ? ' class="on" aria-current="true"' : ''}><td>${chip(t)}<span>${cap(NAME[t][0])}</span></td><td class="${a ? '' : 'no'}">${a}</td><td class="${b ? '' : 'no'}">${b}</td></tr>`; }).join('');
   }
   function note(text, who) { log.push([text, who]); if (log.length > 300) log.shift(); showLog(); }
@@ -155,7 +160,7 @@
       if (room) return roomSetup(left, s, old);
       const go = btn('Start game', start, 'go'); go.disabled = left > 0;
       status(left ? `${left} piece${left > 1 ? 's' : ''} to place` : 'Fleet ready', s ? `${cap(NAME[s.t][0])}: ${TIP[s.t]} Click a square in your four rows to put it there.${placed(s) ? ' Click the tray to take it back.' : ''}` : left ? 'Drag pieces from the tray to your four rows, or click a piece and then a square.' : 'You can still move or swap pieces. Start the game when you’re happy.',
-        [lv, ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [btn('Clear', newSetup)] : []), ...(old && left === 51 ? [btn('Use last fleet', () => { useSetup(old); })] : []), go, ...(server ? [btn('Play a friend', openFriends), btn('Open saved game', () => $('file').click())] : [])]);
+        [more(lv), ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => { useSetup(old); }))] : []), go, ...(server ? [more(btn('Play a friend', openFriends)), more(btn('Open saved game', () => $('file').click()))] : [])]);
       return;
     }
     const v = match.view(), my = v.actor === ME && !busy && v.winner === null;
@@ -299,7 +304,7 @@
   const view = $('view'), fingers = new Map(); let down = null, pinch = null, zoom = 1;
   const spot = e => { const r = sea.getBoundingClientRect(); return { fx: (e.clientX - r.left) / r.width * 15, fy: (e.clientY - r.top) / r.height * 12 }; };
   const cellAt = p => { const x = Math.floor(p.fx), y = Math.floor(p.fy); return E.inside(x, y) ? { x, y } : null; };
-  const closest = (p, list, max) => { let best = null, d = max; for (const c of list) { const q = Math.hypot(c.x + .5 - p.fx, c.y + .5 - p.fy); if (q < d) { d = q; best = c; } } return best; };
+  const closest = (p, list, max) => { let best = null, d = max; const k = Math.sqrt(sea.clientWidth / 15 / (sea.clientHeight / 12)); for (const c of list) { const q = Math.hypot((c.x + .5 - p.fx) * k, (c.y + .5 - p.fy) / k); if (q < d) { d = q; best = c; } } return best; };
   const myTurn = () => { if (busy || mode !== 'play') return null; const v = match.view(); return v.actor === ME && v.winner === null && v.phase !== 'answer' ? v : null; };
   function goals(v) { const s = sel !== null ? v.pieces[sel] : null; return s && v.phase === 'move' ? E.movesFor(v, s) : []; }
   function snap(p) {                                               // which square did this tap mean?
@@ -317,9 +322,21 @@
     $('bZoom').textContent = z > 1 ? 'Whole board' : 'Zoom in'; $('bZoom').setAttribute('aria-pressed', z > 1); sizes();
   }
   const sizes = () => sea.classList.toggle('tiny', sea.clientWidth / 15 < 34);
+  /* sideways phone: the title bar's buttons live in the drawer; swipe left on the strip to open it, right to close */
+  const head = document.querySelector('header');
+  function turn() { if (sideways.matches) $('drawer').prepend(head); else document.body.insertBefore(head, document.querySelector('main')); drawer(false); if (zoom > 1) setZoom(1); if (!busy && (mode === 'setup' || match)) refresh(); }
+  sideways.addEventListener('change', turn);
+  $('bMore').onclick = () => drawer(true);
+  { const side = document.querySelector('aside'); let t0 = null;
+    side.addEventListener('touchstart', e => { t0 = e.touches[0]; }, { passive: true });
+    side.addEventListener('touchmove', e => { if (!t0 || !sideways.matches || e.target.type === 'range') return; const a = e.touches[0]; if (e.cancelable && Math.abs(a.clientX - t0.clientX) > Math.abs(a.clientY - t0.clientY)) e.preventDefault(); }, { passive: false });   // ours, not a scroll
+    side.addEventListener('touchend', e => { if (!t0 || !sideways.matches || e.target.type === 'range') return; const a = e.changedTouches[0], dx = a.clientX - t0.clientX, dy = a.clientY - t0.clientY; if (Math.abs(dx) > 30 && Math.abs(dx) > 1.5 * Math.abs(dy)) drawer(dx < 0); }, { passive: true });
+    side.addEventListener('click', e => { if (e.target === side && side.classList.contains('open')) drawer(false); }); }
+  $('drawer').addEventListener('click', e => { const b = e.target.closest('button'); if (b && (b.closest('header') || b.closest('#extra'))) drawer(false); });
+  if (document.fullscreenEnabled) { $('bFull').hidden = false; $('bFull').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => { }); drawer(false); }; document.addEventListener('fullscreenchange', () => { $('bFull').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; }); }
   const sizer = new ResizeObserver(() => { sizes(); if (view.clientWidth >= 860 && zoom > 1) setZoom(1); }); sizer.observe(view);
   $('bZoom').onclick = () => { setZoom(zoom > 1 ? 1 : 44 / (sea.clientWidth / 15)); if (zoom > 1) look(7, mode === 'setup' ? 9 : 7); };
-  function look(x, y) { if (zoom > 1) { const c = sea.clientWidth / 15; view.scrollTo({ left: (x + .5) * c - view.clientWidth / 2, top: (y + .5) * c - view.clientHeight / 2, behavior: 'smooth' }); } }
+  function look(x, y) { if (zoom > 1) { const c = sea.clientWidth / 15, r = sea.clientHeight / 12; view.scrollTo({ left: (x + .5) * c - view.clientWidth / 2, top: (y + .5) * r - view.clientHeight / 2, behavior: 'smooth' }); } }
   const hover = c => { sea.querySelectorAll('.hov').forEach(h => h.remove()); if (c) { const m = document.createElement('div'); m.className = 'mk hov'; at(m, c.x, c.y); sea.append(m); } };
   function dropDrag() { if (down?.live) { const el = down.live; el.style.transform = ''; setTimeout(() => el.classList.remove('drag'), 30); } hover(null); }
 
@@ -392,7 +409,7 @@
     if (!server) return;
     try { const r = await fetch('api/me', { cache: 'no-store' }); mine = (await r.json()).games || []; } catch { return; }
     const n = mine.filter(g => g.stage === 'playing' && g.yours && g.code !== room?.code).length;
-    $('bFriends').textContent = n ? `Friends (${n})` : 'Friends'; $('bFriends').classList.toggle('go', n > 0); listGames();
+    $('bFriends').textContent = n ? `Friends (${n})` : 'Friends'; $('bFriends').classList.toggle('go', n > 0); dot(); listGames();
   }
   const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 2 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + (m < 2160 ? ' day ago' : ' days ago'); };
   function listGames() {
@@ -465,7 +482,7 @@
   };
   function enter(code, key) {
     if (room) room.close(false); if (match && !match.online) match.off = true;
-    match = null; mode = 'setup'; busy = false; log = []; last = null; asking = false; clearBoard(); closePop(); room = new OnlineMatch(code, onEvents, key); history.replaceState(null, '', '#' + code); newSetup();
+    match = null; mode = 'setup'; busy = false; log = []; last = null; asking = false; clearBoard(); closePop(); room = new OnlineMatch(code, onEvents, key); history.replaceState(null, '', '#' + code); newSetup(); if (sideways.matches && !key) setTimeout(() => { if (room && mode === 'setup' && !room.info.joined) drawer(true); }, 700);
   }
   /* Put the friend game aside and go back to the computer game or the setup. Nothing is lost. */
   function goHome() { if (room) { room.close(false); room = null; } match = null; busy = false; log = []; last = null; clearBoard(); closePop(); history.replaceState(null, '', location.pathname); boot(null); loadGames(); }
@@ -476,10 +493,10 @@
     if (!i.joined) box.append(copier('Copy invite link', inviteLink()));
     const p = document.createElement('small'); p.id = 'friendState';
     p.textContent = !room.up ? 'Connecting…' : !i.joined ? 'Send the link, or tell your friend the code. You can place your fleet while you wait.' : !i.friend ? 'Your friend has left the page.' : i.friendReady ? 'Your friend is ready.' : 'Your friend is here and placing their fleet.'; box.append(p);
-    if (i.ready) return status('Fleet ready', i.friend ? 'Waiting for your friend to finish placing their fleet.' : 'Waiting for your friend.', [btn('Change my fleet', () => room.push({ t: 'setup', list: null })), btn('Close', goHome), box]);
+    if (i.ready) return status('Fleet ready', i.friend ? 'Waiting for your friend to finish placing their fleet.' : 'Waiting for your friend.', [btn('Change my fleet', () => room.push({ t: 'setup', list: null })), more(btn('Close', goHome)), more(box)]);
     const go = btn('I’m ready', () => { if (!E.checkSetup(ME, setup)) return; sel = null; const list = setup.map(({ t, x, y }) => ({ t, x, y })); store.set('sb-setup', list); room.push({ t: 'setup', list }); }, 'go'); go.disabled = left > 0 || !room.up;
     status(left ? `${left} piece${left > 1 ? 's' : ''} to place` : 'Fleet placed', s ? `${cap(NAME[s.t][0])}: ${TIP[s.t]}` : 'Place your fleet, then press “I’m ready”.',
-      [...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [btn('Clear', newSetup)] : []), ...(old && left === 51 ? [btn('Use last fleet', () => useSetup(old))] : []), go, btn('Close', goHome), box]);
+      [...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => useSetup(old)))] : []), go, more(btn('Close', goHome)), more(box)]);
   }
   async function online(m, msg) {                                 // messages from the server, one at a time
     if (m !== room) return;
@@ -520,6 +537,7 @@
     addEventListener('hashchange', open);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadGames(); if (room && !room.up && !room.off) { room.tries = 0; } } });
   }
+  if (sideways.matches) $('drawer').prepend(head);
   const hot = window.claude?.hot;
   hot?.snapshot?.(snapshot);
   if (hot?.ready) hot.ready(boot); else boot(hot?.data);
