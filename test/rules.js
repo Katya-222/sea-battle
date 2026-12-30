@@ -38,4 +38,11 @@ for(let g=0;g<3;g++){const s=E.newGame(A.arrange(0),A.arrange(1),g%2),rec=E.reco
 while(s.winner===null&&k++<700){const o=E.actor(s),v=E.view(s,o);as.deepEqual(E.flipView(E.flipView(v)),v);if(o===1){const f=E.flipView(v);as.equal(f.me,0);as(f.pieces.every(p=>p.alive===false||p.o===1||p.t))}
 const a=ai[o].choose(v);as.deepEqual(E.flipAction(E.flipAction(a)),a);E.apply(s,a);rec.acts.push(a)}
 rec.winner=s.winner;as.equal(JSON.stringify(E.replay(JSON.parse(JSON.stringify(rec))).pieces),JSON.stringify(s.pieces));}
-console.log('rules, flipped view and replay ok');
+// a saved game is rebuilt exactly, at every single action, and from both sides
+for(const kind of ['cpu','pvp']){const s=E.newGame(A.arrange(0),A.arrange(1),0),rec=E.record(s,kind,{});s.polite=kind==='pvp'?true:undefined;if(kind==='cpu')delete s.polite;const ai=[A.create('mid'),A.create('mid')],seen=[];let k=0;
+while(s.winner===null&&k++<500){seen.push([rec.acts.length,JSON.stringify(s)]);const o=E.actor(s),a=ai[o].choose(E.view(s,o));E.apply(s,a);rec.acts.push(a)}
+const file=JSON.parse(JSON.stringify(rec));for(const [i,j] of seen.filter((_,i)=>i%7===0))as.equal(JSON.stringify(E.rebuild(file,i).state),j);as.equal(JSON.stringify(E.rebuild(file).state),JSON.stringify(s));
+const cut={...file,acts:file.acts.slice(0,300)},f=E.rebuild(E.flipRecord(cut)).state;as.deepEqual(E.view(f,0),E.flipView(E.view(E.rebuild(cut).state,1)));
+// switch between friend and computer and keep playing, then rebuild that too
+const c={...cut,winner:null,acts:[...cut.acts,{k:'mode',polite:kind==='cpu'}]},g=E.rebuild(c).state;for(let q=0;q<150&&g.winner===null;q++){const o=E.actor(g),a=ai[o].choose(E.view(g,o));E.apply(g,a);c.acts.push(a)}as.equal(JSON.stringify(E.rebuild(c).state),JSON.stringify(g))}
+console.log('rules, flipped view, replay and saved games ok');

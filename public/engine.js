@@ -209,17 +209,33 @@
 
   /* ---------- game records: the starting pieces and every action, enough to replay the game exactly ---------- */
   const record = (s, kind, extra) => ({ v: 1, kind, ...extra, first: s.turn, init: s.pieces.map(p => [p.o, p.t, p.x, p.y]), acts: [], winner: null });
-  function replay(rec, each, after) {
-    if (!rec || rec.v !== 1 || !Array.isArray(rec.init) || !Array.isArray(rec.acts) || rec.acts.length > 6000) throw new Error('bad record');
-    const list = rec.init.map(([o, t, x, y]) => ({ o, t, x, y }));
-    if (!checkSetup(0, list.filter(p => p.o === 0)) || !checkSetup(1, list.filter(p => p.o === 1)) || list.length !== 102) throw new Error('bad setup');
-    const s = newGame(list.filter(p => p.o === 0), list.filter(p => p.o === 1), rec.first === 1 ? 1 : 0);
+  function origin(rec) {                                            // the first position of a recorded game
+    if (!rec || rec.v !== 1 || !Array.isArray(rec.init) || !Array.isArray(rec.acts) || rec.acts.length > 20000 || rec.init.length !== 102) throw new Error('bad record');
+    const list = rec.init.map(([o, t, x, y]) => ({ o, t, x, y })), of = o => list.filter(p => p.o === o);
+    const s = newGame(of(0), of(1), rec.first === 1 ? 1 : 0);
     s.pieces.forEach((p, id) => Object.assign(p, list[id])); if (rec.kind === 'pvp') s.polite = true;
-    for (const a of rec.acts) { if (each) each(s, a); const ev = apply(s, a); if (after) after(s, a, ev); }
+    return s;
+  }
+  /* 'mode' is written into a record when a game moves between a friend and the computer, which changes who must answer. */
+  const redo = (s, a) => { if (a.k === 'mode') { s.polite = !!a.polite; return []; } return apply(s, a); };
+  function replay(rec, each, after) {
+    const s = origin(rec);
+    for (const a of rec.acts) { if (each) each(s, a); const ev = redo(s, a); if (after) after(s, a, ev); }
     if (s.winner !== rec.winner) throw new Error('wrong winner');
     return s;
   }
+  /* Rebuild a game up to an action. `turns` lists where each turn began; `story` is what one player saw happen. */
+  function rebuild(rec, upto = rec.acts.length, seat = null) {
+    const s = origin(rec), turns = [{ n: 1, at: 0 }], story = [];
+    rec.acts.forEach((a, i) => {
+      if (i >= upto) return;
+      const ev = redo(s, a); if (seat !== null) story.push(...viewEvents(ev, seat).filter(e => e.e !== 'move' && e.e !== 'question' && e.e !== 'torprun'));
+      if (s.n > turns[turns.length - 1].n) turns.push({ n: s.n, at: i + 1 });
+    });
+    return { state: s, turns, story: seat === 1 ? flipEvents(story) : story };
+  }
+  const flipRecord = r => ({ ...r, first: 1 - r.first, winner: other(r.winner), init: r.init.map(([o, t, x, y]) => [1 - o, t, W - 1 - x, H - 1 - y]), acts: r.acts.map(flipAction) });
 
-  const api = { W, H, ZONE, COUNTS, TYPES: Object.keys(COUNTS), RANK, DIRS, isShip, strength, compare, inside, near, homeRows, grid, checkSetup, newGame, side, movesFor, fireDirs, defGroup, actor, askOptions, targets, apply, view, viewEvents, flipView, flipEvents, flipAction, stuck, record, replay };
+  const api = { W, H, ZONE, COUNTS, TYPES: Object.keys(COUNTS), RANK, DIRS, isShip, strength, compare, inside, near, homeRows, grid, checkSetup, newGame, side, movesFor, fireDirs, defGroup, actor, askOptions, targets, apply, view, viewEvents, flipView, flipEvents, flipAction, stuck, record, replay, rebuild, flipRecord };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

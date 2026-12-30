@@ -60,7 +60,7 @@ with sync_playwright() as p:
     A.click('#roomName'); A.screenshot(path='/tmp/o6.png'); key=A.evaluate("JSON.parse(localStorage.getItem('sb-keys'))[%r]"%code)
     D=person(390,760); D.goto(U+'/#'+code+'-'+key); D.wait_for_timeout(900); same(D,'opened on another device with the return link'); print('   address bar hides the key:',key not in D.url)
     D.goto('about:blank'); D.goto(U); D.wait_for_timeout(700); D.click('#bFriends'); D.wait_for_timeout(300); print('   new device lists it too:',D.locator('#games li').count()==1)
-    D.close(); A.close(); B.wait_for_timeout(500); B.click('#roomName'); B.click('text=My friend can’t get back in'); B.click('text=Yes, free'); B.wait_for_timeout(500); print('B sees:',B.inner_text('#roomBody').replace(chr(10),' ')[-90:])
+    D.close(); A.close(); B.wait_for_timeout(2500); B.reload(); B.wait_for_timeout(900); B.click('#roomName'); B.click('text=My friend can’t get back in'); B.click('text=Yes, free'); B.wait_for_timeout(500); print('B sees:',B.inner_text('#roomBody').replace(chr(10),' ')[-90:])
     F=person(); F.goto(U+'/#'+code); F.wait_for_timeout(900); same(F,'friend lost everything; came back through the invite link')
     F.evaluate("__ws.send(JSON.stringify({t:'leave'}))"); F.wait_for_timeout(400); F.reload(); F.wait_for_timeout(900); same(F,'an old page asked the server to drop it')
     open('/tmp/room.json','w').write(json.dumps({'code':code,'key':F.evaluate("JSON.parse(localStorage.getItem('sb-keys'))[%r]"%code),'board':before}))

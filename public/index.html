@@ -33,8 +33,8 @@ main{display:grid;grid-template-columns:auto minmax(0,360px);justify-content:cen
 #deck{--b:calc(min(100vw - 5vw - 24px - 360px,(100vh - 126px)*1.25,1080px)/15);position:relative;width:calc(var(--b)*15);min-width:calc(var(--b)*15)}
 #view{overflow:hidden;border-radius:10px;box-shadow:0 0 0 7px var(--deep),0 18px 40px #0007}
 #bZoom{display:none}
-#sea{--c:calc(var(--b)*var(--z,1));position:relative;width:calc(var(--c)*15);height:calc(var(--c)*12);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;cursor:pointer;outline-offset:-3px;
- background:linear-gradient(var(--line) 1px,transparent 1px) 0 -1px/100% calc(100%/12),linear-gradient(90deg,var(--line) 1px,transparent 1px) -1px 0/calc(100%/15) 100%,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60' fill='none' stroke='%23fff' stroke-opacity='.09' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M8 16q7-7 14 0t14 0M66 44q7-7 14 0t14 0t14 0M74 10q5-5 10 0t10 0M14 50q5-5 10 0'/%3E%3C/svg%3E"),radial-gradient(ellipse at 50% 50%,transparent 55%,#04222b59),linear-gradient(#125565,#1b7082 33.2%,#2e9aab 33.4%,#2790a2 66.6%,#1d7f92 66.8%,#14616f)}
+#sea{--c:calc(var(--b)*var(--z,1));position:relative;width:calc(var(--c)*15);height:calc(var(--c)*12);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;cursor:pointer;outline-offset:-3px;}
+#sea,#mini{background:linear-gradient(var(--line) 1px,transparent 1px) 0 -1px/100% calc(100%/12),linear-gradient(90deg,var(--line) 1px,transparent 1px) -1px 0/calc(100%/15) 100%,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60' fill='none' stroke='%23fff' stroke-opacity='.09' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M8 16q7-7 14 0t14 0M66 44q7-7 14 0t14 0t14 0M74 10q5-5 10 0t10 0M14 50q5-5 10 0'/%3E%3C/svg%3E"),radial-gradient(ellipse at 50% 50%,transparent 55%,#04222b59),linear-gradient(#125565,#1b7082 33.2%,#2e9aab 33.4%,#2790a2 66.6%,#1d7f92 66.8%,#14616f)}
 .pc,.mk{position:absolute;width:calc(100%/15);height:calc(100%/12);left:calc(var(--x)*100%/15);top:calc(var(--y)*100%/12);pointer-events:none}
 .pc{transition:left .28s,top .28s;padding:calc(var(--c)*.055);z-index:2}
 .pc>i{position:relative;font-style:normal;display:grid;place-items:center;width:100%;height:100%;border-radius:14%;background:linear-gradient(#fff,#eef4f5);color:var(--ink);box-shadow:inset 0 calc(var(--c)*-.055) 0 #b4c9cf,0 2px 4px #0006}
@@ -112,7 +112,7 @@ dialog button{color:var(--ink);border-color:var(--ink)}
 #friends .go{color:var(--ink)}#join{display:flex;gap:8px;margin-top:10px}#code{flex:1;font:600 16px Barlow,system-ui,sans-serif;text-transform:uppercase;border:2px solid var(--ink);border-radius:6px;padding:8px 10px;min-height:44px}#code::placeholder{text-transform:none}
 #invite{width:100%}#friendNote{color:var(--red2);font-weight:600}#friendNote:empty{display:none}
 label.opt{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}label.opt input{width:22px;height:22px;accent-color:var(--ink)}
-#room{background:var(--deep);border-radius:8px;padding:4px 16px}#room summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}#room summary::after{content:"Return link";margin-left:auto;color:var(--soft);font-weight:500}#room p{margin:0 0 10px;font-size:15px;color:var(--soft)}#room button{margin:0 8px 12px 0}
+#room{background:var(--deep);border-radius:8px;padding:4px 16px}#room summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}#room summary::after{content:"Save or return";margin-left:auto;color:var(--soft);font-weight:500}#room p{margin:0 0 10px;font-size:15px;color:var(--soft)}#room button{margin:0 8px 12px 0}
 .in{padding-bottom:max(28px,env(safe-area-inset-bottom))}
 
 /* phones held upright, and narrow windows: board edge to edge, controls under the thumb, everything on one screen */
@@ -149,7 +149,25 @@ label.opt{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:6
 <h3>New game</h3>
 <button id="invite" class="go">Create invite link</button>
 <form id="join"><input id="code" maxlength="5" placeholder="Room code" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Join</button></form>
+<h3>Saved game</h3>
+<p>Continue from a file you saved, from any turn, with the same friend or someone new. Your friend is recognised by their browser or their return link.</p>
+<button id="openFile">Open a game file</button>
 <p>Games are saved after every move and don’t expire. Finished games are kept without names, and the computer trains on them.</p>
+</div></dialog>
+<input type="file" id="file" hidden aria-label="Saved game file">
+<style>#load{width:min(560px,calc(100vw - 24px))}#loadNote{color:var(--red2);font-weight:600}#loadNote:empty{display:none}#mini{position:relative;width:100%;aspect-ratio:15/12;border-radius:8px;overflow:hidden;margin:10px 0}#mini{--c:min(34px,calc((100vw - 56px)/15))}#mini .pc b{display:none}#mini .pc svg{width:98%}
+.seek{display:flex;align-items:center;gap:8px}.seek input{flex:1;height:44px;accent-color:var(--ink)}.seek button{min-width:44px;padding:8px}#turnText{font-weight:600;text-align:center}#with{display:grid;gap:8px;margin-top:14px}#with .go{color:var(--ink)}#load select{background:#fff;color:var(--ink);border-color:var(--ink);width:100%;margin-top:8px}</style>
+<dialog id="load" aria-labelledby="lT"><div class="in">
+<div class="top"><h2 id="lT">Saved game</h2><button id="bLoadClose">Close</button></div>
+<p id="loadNote" role="alert"></p>
+<div id="loadBody" hidden><p id="loadAbout"></p>
+<div id="mini" aria-label="Your view of the position"></div>
+<p id="turnText"></p>
+<div class="seek"><button id="turnBack" aria-label="One turn back">‹</button><input type="range" id="turn" min="1" max="1" aria-label="Turn"><button id="turnOn" aria-label="One turn forward">›</button><button id="turnEnd">Latest</button></div>
+<p id="overNote" hidden>The game was over at this point. Go back at least one turn to play on.</p>
+<div id="with"><button id="withSame" data-with="same" class="go">Continue with the same friend</button><button data-with="new">Play a friend with an invite link</button><button data-with="computer">Play the computer</button></div>
+<select id="loadLevel" aria-label="Computer level"><option value="easy">Easy computer</option><option value="mid" selected>Medium computer</option><option value="hard">Hard computer</option></select>
+<p>This opens a new copy. The original game stays as it is.</p></div>
 </div></dialog>
 <dialog id="rules" aria-labelledby="rT"><div class="in">
 <div class="top"><h2 id="rT">Rules</h2><button id="bClose">Close</button></div>

@@ -3,6 +3,7 @@
            A game that has started is never deleted. Players are recognised by a cookie the server sets, by the key in
            their private return link, or by what their browser remembers. A copy of every room is kept in Archive.
    Archive one object for everything: stores finished games and the trained computer.
+   Vault   one object: seals games into encrypted files and opens them again. The key never leaves the server.
    Trainer one object: every night it studies the new games and trains, a few seconds at a time (src/learn.js). */
 import { DurableObject } from 'cloudflare:workers';
 import E from '../public/engine.js';
@@ -43,6 +44,14 @@ export default {
       if (g?.v !== 1 || g.kind !== 'cpu' || !Array.isArray(g.init) || g.init.length !== 102 || !Array.isArray(g.acts) || g.acts.length < 20) return json({ error: 'bad' }, 400);
       return json({ saved: await archive().add('cpu', text) });
     }
+    if (path.startsWith('/api/file/') && req.method === 'POST') {   // saved game files
+      const text = await req.text(); if (text.length > 1_500_000) return json({ error: 'too long' }, 413);
+      let m; try { m = JSON.parse(text); } catch { return json({ error: 'bad' }, 400); }
+      const vault = env.VAULT.get(env.VAULT.idFromName('main')), what = path.slice(10);
+      if (what === 'seal') return json(await vault.sealComputerGame(m.rec));
+      if (what === 'look') return json(await vault.look(String(m.file), m.turn));
+      if (what === 'start') return json(await vault.start(String(m.file), m.turn, String(m.with)));
+    }
     if (path === '/api/training' && req.method === 'GET') return json(await env.TRAINER.get(env.TRAINER.idFromName('main')).status());
     return json({ error: 'not found' }, 404);
   },
@@ -71,6 +80,8 @@ export class Archive extends DurableObject {
   sit(id, code, seat) { this.sql.exec('INSERT OR REPLACE INTO seats (device, code, seat) VALUES (?, ?, ?)', id, code, seat); }
   seatOf(id, code) { return this.sql.exec('SELECT seat FROM seats WHERE device = ? AND code = ?', id, code).toArray()[0]?.seat ?? -1; }
   stand(code, seat) { this.sql.exec('DELETE FROM seats WHERE code = ? AND seat = ?', code, seat); }
+  copySeats(from, to) { this.sql.exec('INSERT OR REPLACE INTO seats (device, code, seat) SELECT device, ?, seat FROM seats WHERE code = ?', to, from); }
+  async vaultKey(key) { const old = await this.ctx.storage.get('vaultKey'); if (!old && key) await this.ctx.storage.put('vaultKey', key); return old || key || null; }   // second copy of the file key
   games(id) {
     return this.sql.exec('SELECT s.code, s.seat, r.at, r.info FROM seats s JOIN rooms r ON r.code = s.code WHERE s.device = ? ORDER BY r.at DESC LIMIT 40', id).toArray().map(r => {
       const i = JSON.parse(r.info); return { code: r.code, at: r.at, stage: i.stage, turns: i.turns, yours: i.actor === r.seat, won: i.winner === null ? null : i.winner === r.seat };
@@ -83,13 +94,20 @@ export class Archive extends DurableObject {
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room') || null; });
+    ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room') || null; if (this.r && !this.r.seen) this.r.seen = [Date.now(), Date.now()]; });
   }
   archive() { return this.env.ARCHIVE.get(this.env.ARCHIVE.idFromName('main')); }
   async open(code) {
     if (this.r || await this.archive().getRoom(code)) return false;
     this.r = { code, tokens: [null, null], ready: [null, null], state: null, rec: null, saved: false }; await this.save(); return true;
   }
+  /* ---- copies made from saved files (called by Vault) ---- */
+  async openCopy(code, tokens, state, rec) {
+    if (!await this.open(code)) return false;
+    Object.assign(this.r, { tokens, state, rec }); await this.save(); return true;
+  }
+  peek() { const r = this.r; return r ? { live: this.live(), tokens: r.tokens, ok: r.copyOk || [false, false] } : null; }
+  async askCopy(seat) { const r = this.r; if (!r) return; r.copyAsk = seat; await this.save(); this.tell(1 - seat, this.lobby(1 - seat)); }
   /* Written to disk before anyone sees a move, then copied to Archive. A running game has no expiry at all;
      rooms where no game was started go after 60 days, finished ones after 180. */
   async save() {
@@ -113,7 +131,9 @@ export class Room extends DurableObject {
   seats(seat) { return this.ctx.getWebSockets().filter(ws => ws.readyState === 1 && ws.deserializeAttachment()?.seat === seat); }
   tell(seat, msg) { const text = JSON.stringify(msg); for (const ws of this.seats(seat)) try { ws.send(text); } catch { } }
   live() { return !!this.r.state && this.r.state.winner === null && !E.stuck(this.r.state); }
-  lobby(seat) { return { t: 'room', code: this.r.code, friend: this.seats(1 - seat).length > 0, joined: !!this.r.tokens[1 - seat], ready: !!this.r.ready[seat], friendReady: !!this.r.ready[1 - seat], live: this.live(), key: this.r.tokens[seat] }; }
+  lobby(seat) { return { t: 'room', code: this.r.code, friend: this.seats(1 - seat).length > 0, joined: !!this.r.tokens[1 - seat], ready: !!this.r.ready[seat], friendReady: !!this.r.ready[1 - seat], live: this.live(), key: this.r.tokens[seat], copyAsk: this.live() && this.r.copyAsk === 1 - seat, copyOk: !!this.r.copyOk?.[seat], freeAt: this.freeAt(1 - seat), freed: this.r.freed || null }; }
+  freeAt(seat) { return this.r.tokens[seat] ? (this.r.seen?.[seat] || 0) + (this.env.TRAIN_SMALL === '1' ? 1500 : 2 * DAY) : 0; }   // a friend's place can be freed after two days away
+  story(seat) { try { return E.rebuild(this.r.rec, undefined, seat).story.slice(-60); } catch { return []; } }
   view(seat) { const v = E.view(this.r.state, seat); return seat ? E.flipView(v) : v; }   // both players sit at the bottom
 
   async webSocketMessage(ws, text) {
@@ -121,13 +141,13 @@ export class Room extends DurableObject {
     if (m.t === 'ping') return ws.send('{"t":"pong"}');
     const r = this.r; if (!r) return ws.close(4004, 'missing');
     if (m.t === 'hello') {
-      const { id } = ws.deserializeAttachment() || {}, keys = [].concat(m.token || [], m.keys || []).map(String).filter(k => KEY.test(k)).slice(0, 4);
+      const { id } = ws.deserializeAttachment() || {}, keys = [].concat(m.token || [], m.keys || []).map(String).filter(k => KEY.test(k)).slice(0, 60);
       let seat = -1; for (const k of keys) if (seat < 0) seat = r.tokens.indexOf(k);          // return link or remembered key
       if (seat < 0 && id) { seat = await this.archive().seatOf(id, r.code); if (seat >= 0 && !r.tokens[seat]) seat = -1; }   // the cookie
       if (seat < 0) { seat = r.tokens.indexOf(null); if (seat < 0) return ws.close(4001, 'full'); r.tokens[seat] = newKey(); }
-      ws.serializeAttachment({ id, seat }); if (id) await this.archive().sit(id, r.code, seat); await this.save();
+      ws.serializeAttachment({ id, seat }); (r.seen ??= [0, 0])[seat] = Date.now(); if (id) await this.archive().sit(id, r.code, seat); await this.save();
       for (const s of [0, 1]) this.tell(s, this.lobby(s));
-      if (r.state) ws.send(JSON.stringify({ t: 'sync', view: this.view(seat) }));
+      if (r.state) ws.send(JSON.stringify({ t: 'sync', view: this.view(seat), story: this.story(seat) }));
       return;
     }
     const seat = ws.deserializeAttachment()?.seat; if (seat !== 0 && seat !== 1) return;
@@ -144,7 +164,7 @@ export class Room extends DurableObject {
         const first = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
         const rnd = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
         r.state = E.newGame(r.ready[0], r.ready[1], first, rnd); r.state.polite = true;
-        r.rec = E.record(r.state, 'pvp', {}); r.saved = false; r.ready = [null, null];
+        r.rec = E.record(r.state, 'pvp', {}); r.saved = false; r.ready = [null, null]; r.copyAsk = null; r.copyOk = [false, false];
         await this.save();
         for (const s of [0, 1]) this.tell(s, { t: 'start', view: this.view(s) });
       } else { await this.save(); for (const s of [0, 1]) this.tell(s, this.lobby(s)); }
@@ -160,8 +180,16 @@ export class Room extends DurableObject {
       for (const s of [0, 1]) { const e = E.viewEvents(ev, s); this.tell(s, { t: 'events', ev: s ? E.flipEvents(e) : e, view: this.view(s) }); }
       return;
     }
-    if (m.t === 'readmit' && r.tokens[1 - seat] && !this.seats(1 - seat).length) {   // the friend lost every way back in: free their seat
-      r.tokens[1 - seat] = null; await this.archive().stand(r.code, 1 - seat); await this.save(); this.tell(seat, this.lobby(seat)); return;
+    if (m.t === 'export' && r.state) {
+      const file = await this.env.VAULT.get(this.env.VAULT.idFromName('main')).seal({ rec: { ...r.rec, winner: r.state.winner }, seat, code: r.code, tokens: r.tokens }, { game: 'friend', turn: r.state.n });
+      return ws.send(JSON.stringify({ t: 'file', name: `sea-battle-${r.code}-turn-${r.state.n}.seabattle`, file }));
+    }
+    if (m.t === 'copy' && r.copyAsk === 1 - seat) {          // answer to: may your friend open a copy with someone else?
+      r.copyAsk = null; if (m.ok === true) (r.copyOk ??= [false, false])[1 - seat] = true;
+      await this.save(); for (const s of [0, 1]) this.tell(s, this.lobby(s)); this.tell(1 - seat, { t: 'copied', ok: m.ok === true }); return;
+    }
+    if (m.t === 'readmit' && r.tokens[1 - seat] && !this.seats(1 - seat).length && Date.now() > this.freeAt(1 - seat)) {   // the friend lost every way back in: free their seat
+      r.tokens[1 - seat] = null; r.freed = Date.now(); await this.archive().stand(r.code, 1 - seat); await this.save(); this.tell(seat, this.lobby(seat)); return;
     }
     if (m.t === 'leave') {
       if (this.live()) return;                               // a running game can only be put aside, never dropped
@@ -171,13 +199,78 @@ export class Room extends DurableObject {
     }
   }
   async finish() {                                    // keep the game for training, once
-    const r = this.r; if (!r.rec || r.saved || r.state.winner === null || r.rec.acts.length < 40) return;
+    const r = this.r; if (!r.rec || r.saved || r.rec.resumed || r.state.winner === null || r.rec.acts.length < 40) return;
     r.saved = true; r.rec.winner = r.state.winner;
     try { await this.archive().add('pvp', JSON.stringify(r.rec)); } catch { r.saved = false; }
   }
   webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch { } this.gone(ws); }
   webSocketError(ws) { this.gone(ws); }
-  gone(ws) { const seat = ws.deserializeAttachment()?.seat; if (this.r && (seat === 0 || seat === 1) && !this.seats(seat).filter(w => w !== ws).length) this.tell(1 - seat, { ...this.lobby(1 - seat), friend: false }); }
+  gone(ws) { const seat = ws.deserializeAttachment()?.seat; if (this.r && (seat === 0 || seat === 1)) { (this.r.seen ??= [0, 0])[seat] = Date.now(); this.ctx.waitUntil(this.ctx.storage.put('room', this.r)); } if (this.r && (seat === 0 || seat === 1) && !this.seats(seat).filter(w => w !== ws).length) this.tell(1 - seat, { ...this.lobby(1 - seat), friend: false }); }
+}
+
+/* A saved game file is JSON: a readable header, and the whole game (both sides' positions, every action, both players' keys)
+   compressed and encrypted with AES-GCM. The header is authenticated too, so any change to the file makes it unreadable. */
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const pipe = async (u8, t) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(t)).arrayBuffer());
+export class Vault extends DurableObject {
+  archive() { return this.env.ARCHIVE.get(this.env.ARCHIVE.idFromName('main')); }
+  room(code) { return this.env.ROOMS.get(this.env.ROOMS.idFromName(code)); }
+  async key() {                                            // made once, kept in two places
+    if (this.k) return this.k;
+    let raw = await this.ctx.storage.get('key') || await this.archive().vaultKey(null);
+    if (!raw) raw = b64(crypto.getRandomValues(new Uint8Array(32)));
+    raw = await this.archive().vaultKey(raw); await this.ctx.storage.put('key', raw);
+    return this.k = await crypto.subtle.importKey('raw', unb64(raw), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  }
+  async seal(game, about) {
+    const head = { app: 'sea-battle', v: 1, ...about, saved: new Date().toISOString() }, iv = crypto.getRandomValues(new Uint8Array(12)), enc = new TextEncoder();
+    const packed = await pipe(enc.encode(JSON.stringify(game)), new CompressionStream('gzip'));
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(JSON.stringify(head)) }, await this.key(), packed);
+    return JSON.stringify({ ...head, iv: b64(iv), data: b64(new Uint8Array(data)) }, null, 1);
+  }
+  async unseal(file) {
+    const { iv, data, ...head } = JSON.parse(file);
+    const packed = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv), additionalData: new TextEncoder().encode(JSON.stringify(head)) }, await this.key(), unb64(data));
+    return { head, game: JSON.parse(new TextDecoder().decode(await pipe(new Uint8Array(packed), new DecompressionStream('gzip')))) };
+  }
+  async sealComputerGame(rec) {
+    try {
+      const { state } = E.rebuild(rec); return { name: `sea-battle-computer-turn-${state.n}.seabattle`, file: await this.seal({ rec: { ...rec, winner: state.winner }, seat: 0 }, { game: 'computer', turn: state.n }) };
+    } catch { return { error: 'bad' }; }
+  }
+  cut(rec, turn) {                                         // the first action of a turn, or the very last position
+    const { turns } = E.rebuild(rec), t = Number.isInteger(turn) ? turns.find(q => q.n === turn) : null;
+    return { at: t ? t.at : rec.acts.length, turns };
+  }
+  async look(file, turn) {                                 // a preview from the file owner's side only
+    let u; try { u = await this.unseal(file); } catch { return { error: 'This isn\u2019t a Sea Battle file from this site, or it has been changed.' }; }
+    const { rec, seat, code } = u.game, { at, turns } = this.cut(rec, turn), { state } = E.rebuild(rec, at), v = E.view(state, seat);
+    return { ...u.head, last: turns[turns.length - 1].n, turn: state.n, over: state.winner !== null, code: code || null, view: seat ? E.flipView(v) : v };
+  }
+  async start(file, turn, mode) {
+    let u; try { u = await this.unseal(file); } catch { return { error: 'This file can\u2019t be opened.' }; }
+    const { seat, code, tokens } = u.game, { at } = this.cut(u.game.rec, turn);
+    let rec = { ...u.game.rec, acts: u.game.rec.acts.slice(0, at), winner: null, resumed: true };
+    if (E.rebuild(rec).state.winner !== null) return { error: 'The game was already over at that point. Choose an earlier turn.' };
+    const now = code ? await this.room(code).peek() : null, ends = E.rebuild(rec);
+    if (mode === 'same' && !code) return { error: 'This was a game against the computer.' };
+    if (mode !== 'same' && now?.live && !now.ok[seat]) {    // the copy would give someone else the friend's pieces
+      await this.room(code).askCopy(seat); return { ask: true };
+    }
+    if (mode === 'computer') {
+      if (seat) rec = E.flipRecord(rec); rec.kind0 = rec.kind0 || rec.kind; if (ends.state.polite) rec.acts.push({ k: 'mode', polite: false });
+      const r = E.rebuild(rec, undefined, 0); return { rec, state: r.state, story: r.story.slice(-60) };
+    }
+    if (!ends.state.polite) rec.acts.push({ k: 'mode', polite: true });
+    const { state } = E.rebuild(rec), keys = mode === 'same' ? (now ? now.tokens : tokens).map((k, i) => k || (i === seat ? newKey() : null)) : [null, null];
+    if (mode !== 'same') keys[seat] = newKey();
+    for (let i = 0; i < 8; i++) {
+      const c = [...crypto.getRandomValues(new Uint32Array(5))].map(n => LETTERS[n % LETTERS.length]).join('');
+      if (await this.room(c).openCopy(c, keys, state, rec)) { if (mode === 'same') await this.archive().copySeats(code, c); return { code: c, key: keys[seat] }; }
+    }
+    return { error: 'The server is busy. Try again.' };
+  }
 }
 
 export class Trainer extends DurableObject {

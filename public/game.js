@@ -24,7 +24,7 @@
     constructor(state, level, onEvents, rec) { this.s = state; this.level = level; this.on = onEvents; this.ai = AI.create(level, Math.random, model); this.off = false; this.rec = rec || null; }
     apply(a) { const ev = E.apply(this.s, a); if (this.rec) { this.rec.acts.push(a); if (this.s.winner !== null) this.keep(); } return ev; }
     keep() {                                                       // send the game to the server for training, once
-      const r = this.rec; if (!r || !server || r.acts.length < 40) return; this.rec = null; r.winner = this.s.winner;
+      const r = this.rec; if (!r || !server || r.sent || r.resumed || r.acts.length < 40) return; r.sent = true; r.winner = this.s.winner;
       fetch('api/game', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(r) }).catch(() => { });
     }
     view() { return E.view(this.s, ME); }
@@ -48,7 +48,7 @@
   class OnlineMatch {                                             // one friend room; stays connected across rematches
     constructor(code, onEvents, key) {
       this.online = true; this.code = code; this.on = onEvents; this.v = null; this.off = false; this.queue = Promise.resolve(); this.info = { friend: false }; this.up = false; this.tries = 0;
-      this.keys = [key, (store.get('sb-keys') || {})[code], store.get('sb-token')].filter(Boolean); this.connect(); this.beat = setInterval(() => this.push({ t: 'ping' }), 45000);
+      this.keys = [key, (store.get('sb-keys') || {})[code], store.get('sb-token'), ...Object.values(store.get('sb-keys') || {}).reverse()].filter(Boolean); this.connect(); this.beat = setInterval(() => this.push({ t: 'ping' }), 45000);
     }
     connect() {
       const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/room/' + this.code);
@@ -155,7 +155,7 @@
       if (room) return roomSetup(left, s, old);
       const go = btn('Start game', start, 'go'); go.disabled = left > 0;
       status(left ? `${left} piece${left > 1 ? 's' : ''} to place` : 'Fleet ready', s ? `${cap(NAME[s.t][0])}: ${TIP[s.t]} Click a square in your four rows to put it there.${placed(s) ? ' Click the tray to take it back.' : ''}` : left ? 'Drag pieces from the tray to your four rows, or click a piece and then a square.' : 'You can still move or swap pieces. Start the game when you’re happy.',
-        [lv, ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [btn('Clear', newSetup)] : []), ...(old && left === 51 ? [btn('Use last fleet', () => { useSetup(old); })] : []), go, ...(server ? [btn('Play a friend', openFriends)] : [])]);
+        [lv, ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [btn('Clear', newSetup)] : []), ...(old && left === 51 ? [btn('Use last fleet', () => { useSetup(old); })] : []), go, ...(server ? [btn('Play a friend', openFriends), btn('Open saved game', () => $('file').click())] : [])]);
       return;
     }
     const v = match.view(), my = v.actor === ME && !busy && v.winner === null;
@@ -168,6 +168,7 @@
       return status(v.winner === 'draw' ? 'It’s a draw' : v.winner === ME ? 'You win!' : `${cap(foe())} wins`, t + ' All pieces are now face up.' + friendNote(), again());
     }
     if (match.online && !match.up) return status('Reconnecting…', 'The connection dropped. Your game is safe on the server.');
+    if (match.online && !match.info.joined && !my) return status('Friend’s turn', 'Send your friend the invite link. They’ll take over the other side.', [copier('Copy invite link', inviteLink())]);
     if (match.online && !match.info.friend && !my) return status('Friend’s turn', 'Your friend isn’t here right now. You can close this page: the game is saved, and you’ll find it under Friends.');
     const fleetLeft = o => E.TYPES.filter(t => E.isShip(t) || t === 'A').some(t => v.pieces.filter(p => p.o === o && !p.alive && p.t === t).length < E.COUNTS[t]) || v.pieces.some(p => p.o === o && p.alive && p.fly);
     if (!fleetLeft(ME) && !fleetLeft(1) && !busy) return status('Stalemate', 'Neither side has a ship or bomb left, so no more forts can be taken. Nobody wins this one.' + friendNote(), again());
@@ -410,15 +411,58 @@
   const inviteLink = () => location.origin + '/#' + room.code;
   let asking = false;
   function roomInfo() {                                           // under the board during a friend game
-    const box = $('room'); box.hidden = !(room && mode === 'play'); if (box.hidden) return;
+    const box = $('room'); box.hidden = !(server && mode === 'play' && match && (room || match.rec)); if (box.hidden) return;
+    const save = btn('Save game to a file', async () => {
+      if (room) return room.push({ t: 'export' });
+      const r = await post('seal', { rec: match.rec }); if (r.file) giveFile(r.name, r.file); else save.textContent = 'Couldn’t save. Try again';
+    });
+    if (!room) { $('roomName').textContent = 'This game'; const p = document.createElement('p'); p.textContent = 'The file is encrypted. You can open it later to continue from any turn, against the computer or a friend.'; return $('roomBody').replaceChildren(p, save); }
     const i = room.info, live = i.live, kids = [], p = t => { const e = document.createElement('p'); e.textContent = t; return e; };
+    if (i.copyAsk) kids.push(p('Your friend wants to open a copy of this game to play with someone else, or the computer. The copy gives away where your pieces are. Is that OK?'), btn('Allow it', () => room.push({ t: 'copy', ok: true }), 'go'), btn('No', () => room.push({ t: 'copy', ok: false })));
+    if (i.freed) kids.push(p(`A place in this game was freed on ${new Date(i.freed).toLocaleDateString()}.`));
     kids.push(p('This game is saved after every move and never expires. To continue on another device, or if this browser forgets you, open your return link. Keep it to yourself.'));
     if (i.key) kids.push(copier('Copy my return link', location.origin + '/#' + room.code + '-' + i.key));
+    kids.push(save, p('The file is encrypted, so nobody can read the other side’s positions from it. Open it later to continue from any turn.'));
     if (live && !i.joined) kids.push(p('Your friend’s place is free. Send them the invite link again.'), copier('Copy invite link', inviteLink()));
+    else if (live && !i.friend && Date.now() < i.freeAt) kids.push(p(`If your friend loses every way back in, you can free their place after two days without a visit (from ${new Date(i.freeAt).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' })}).`));
     else if (live && !i.friend) kids.push(asking ? btn('Yes, free my friend’s place', () => { asking = false; room.push({ t: 'readmit' }); }, 'fire') : btn('My friend can’t get back in', () => { asking = true; roomInfo(); }));
     if (asking) kids.push(p('Whoever opens the invite link next will take over your friend’s side.'));
+    if ((i.copyAsk || (live && !i.joined)) && !box.dataset.shown) { box.open = true; box.dataset.shown = 1; } if (!i.copyAsk && i.joined) delete box.dataset.shown;
     $('roomName').textContent = 'Room ' + room.code; $('roomBody').replaceChildren(...kids);
   }
+  /* ---------- saved game files ---------- */
+  const post = async (what, body) => { try { return await (await fetch('api/file/' + what, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(); } catch { return { error: 'Couldn’t reach the server. Try again.' }; } };
+  async function giveFile(name, text) {
+    const f = new File([text], name, { type: 'application/octet-stream' });
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [f] })) try { return await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    note(`Saved to ${name}`, 'sys');
+  }
+  let file = null, seek = 0, wanted = 0;
+  async function peek(turn) {                                     // show the position at a turn
+    const me = ++seek, r = await post('look', { file, turn }); if (me !== seek) return;
+    $('loadNote').textContent = r.error || ''; $('loadBody').hidden = !!r.error; if (r.error) return;
+    wanted = turn === undefined ? null : r.turn;
+    $('loadAbout').textContent = `${r.game === 'friend' ? `Friend game, room ${r.code}` : 'Game against the computer'}, saved ${new Date(r.saved).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
+    const s = $('turn'); s.max = r.last; if (turn === undefined) s.value = r.last; $('turnText').textContent = wanted === null ? `Turn ${r.turn}, exactly as saved` : `Start of turn ${r.turn}`;
+    const box = $('mini'); box.replaceChildren(...r.view.pieces.filter(p => p.alive).map(p => { const el = document.createElement('div'); face(el, p); at(el, p.x, p.y); return el; }));
+    for (const b of document.querySelectorAll('#with button')) b.disabled = r.over; $('withSame').hidden = r.game !== 'friend'; $('overNote').hidden = !r.over;
+  }
+  $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; file = f.size < 1_000_000 ? await f.text() : ''; $('friends').close(); $('loadBody').hidden = true; $('loadNote').textContent = 'Opening…'; $('load').showModal(); peek(undefined); };
+  let slide;
+  $('turn').oninput = e => { const n = +e.target.value; $('turnText').textContent = `Start of turn ${n}`; clearTimeout(slide); slide = setTimeout(() => peek(n), 120); };
+  $('turnBack').onclick = () => { $('turn').value = +$('turn').value - 1; peek(+$('turn').value); }; $('turnOn').onclick = () => { $('turn').value = +$('turn').value + 1; peek(+$('turn').value); }; $('turnEnd').onclick = () => peek(undefined);
+  $('bLoadClose').onclick = () => $('load').close(); $('openFile').onclick = () => $('file').click();
+  $('with').onclick = async e => {
+    const w = e.target.closest('button')?.dataset.with; if (!w) return;
+    const r = await post('start', { file, turn: wanted, with: w });
+    if (r.ask) { $('loadNote').textContent = 'That game is still running, and a copy would give away where your friend’s pieces are. I’ve asked them. When they agree in the game, open this file again.'; return; }
+    if (r.error) { $('loadNote').textContent = r.error; return; }
+    $('load').close(); if (r.code) return enter(r.code, r.key);
+    if (room) { room.close(false); room = null; history.replaceState(null, '', location.pathname); }
+    if (match && !match.online) { match.off = true; match.keep(); }
+    match = null; log = []; last = null; r.story.forEach(tell); note('Opened from a file.', 'sys'); level = $('loadLevel').value; begin(r.state, level, r.rec); save();
+  };
   function enter(code, key) {
     if (room) room.close(false); if (match && !match.online) match.off = true;
     match = null; mode = 'setup'; busy = false; log = []; last = null; asking = false; clearBoard(); closePop(); room = new OnlineMatch(code, onEvents, key); history.replaceState(null, '', '#' + code); newSetup();
@@ -439,10 +483,12 @@
   }
   async function online(m, msg) {                                 // messages from the server, one at a time
     if (m !== room) return;
-    if (msg.t === 'room') { const was = m.info; m.info = msg; if (msg.key) { const k = store.get('sb-keys') || {}; k[m.code] = msg.key; store.set('sb-keys', k); m.keys = [msg.key]; } if (mode === 'play' && was.friend && !msg.friend) note('Your friend left the page.', 'sys'); if (!busy) refresh(); }
+    if (msg.t === 'room') { const was = m.info; m.info = msg; if (msg.copyAsk && !was.copyAsk) note('Your friend is asking you something. See the room panel below.', 'sys'); if (msg.key) { const k = store.get('sb-keys') || {}; k[m.code] = msg.key; store.set('sb-keys', k); m.keys = [msg.key]; } if (mode === 'play' && was.friend && !msg.friend) note('Your friend left the page.', 'sys'); if (!busy) refresh(); }
     else if (msg.t === 'left') { note('Your friend left the room.', 'sys'); if (mode === 'play') { match = null; mode = 'setup'; busy = false; last = null; clearBoard(); closePop(); newSetup(); } }
     else if (msg.t === 'start') { m.v = msg.view; m.info.ready = m.info.friendReady = false; closePop(); clearBoard(); mode = 'play'; match = m; busy = false; last = null; log = []; note(msg.view.turn === ME ? 'You won the toss and go first.' : 'Your friend won the toss and goes first.', 'sys'); refresh(); }
-    else if (msg.t === 'sync') { m.v = msg.view; busy = false; closePop(); if (mode !== 'play') { clearBoard(); mode = 'play'; match = m; note('You’re back in the game.', 'sys'); } refresh(); }
+    else if (msg.t === 'sync') { m.v = msg.view; busy = false; closePop(); if (mode !== 'play') { clearBoard(); mode = 'play'; match = m; log = []; (msg.story || []).forEach(tell); note('You’re back in the game.', 'sys'); } refresh(); }
+    else if (msg.t === 'file') giveFile(msg.name, msg.file);
+    else if (msg.t === 'copied') note(msg.ok ? 'Your friend agreed. You can open the file with someone else now.' : 'Your friend said no to a copy with someone else.', 'sys');
     else if (msg.t === 'events' && match === m) { m.v = msg.view; await onEvents(msg.ev); }
   }
   $('bNew').onclick = () => {
