@@ -20,9 +20,9 @@ You need a free Cloudflare account and a GitHub account.
 
 From then on, every push updates the site, and "Train the computer" runs every night.
 
-## Your own domain
+## Address
 
-Add the domain to Cloudflare, uncomment the `routes` line in `wrangler.jsonc`, put the domain in it, push, and change `SITE`.
+The game is at https://sea-battle.app. The domain is set in the `routes` line of `wrangler.jsonc`.
 
 ## Run it on your computer
 

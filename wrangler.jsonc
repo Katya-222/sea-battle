@@ -9,7 +9,7 @@
       { "name": "ARCHIVE", "class_name": "Archive" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Archive"] }]
-  // After buying a domain and adding it to Cloudflare, put it here:
-  // ,"routes": [{ "pattern": "example.com", "custom_domain": true }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Archive"] }],
+  "routes": [{ "pattern": "sea-battle.app", "custom_domain": true }],
+  "workers_dev": true                                       // keep the workers.dev address working too
 }
