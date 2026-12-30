@@ -6,10 +6,15 @@
   "durable_objects": {
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
-      { "name": "ARCHIVE", "class_name": "Archive" }
+      { "name": "ARCHIVE", "class_name": "Archive" },
+      { "name": "TRAINER", "class_name": "Trainer" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Archive"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room", "Archive"] },
+    { "tag": "v2", "new_sqlite_classes": ["Trainer"] }
+  ],
+  "triggers": { "crons": ["23 2 * * *"] },                  // nightly training, 02:23 UTC
   "routes": [{ "pattern": "sea-battle.app", "custom_domain": true }],
   "workers_dev": true                                       // keep the workers.dev address working too
 }

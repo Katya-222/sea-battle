@@ -209,13 +209,13 @@
 
   /* ---------- game records: the starting pieces and every action, enough to replay the game exactly ---------- */
   const record = (s, kind, extra) => ({ v: 1, kind, ...extra, first: s.turn, init: s.pieces.map(p => [p.o, p.t, p.x, p.y]), acts: [], winner: null });
-  function replay(rec, each) {
+  function replay(rec, each, after) {
     if (!rec || rec.v !== 1 || !Array.isArray(rec.init) || !Array.isArray(rec.acts) || rec.acts.length > 6000) throw new Error('bad record');
     const list = rec.init.map(([o, t, x, y]) => ({ o, t, x, y }));
     if (!checkSetup(0, list.filter(p => p.o === 0)) || !checkSetup(1, list.filter(p => p.o === 1)) || list.length !== 102) throw new Error('bad setup');
     const s = newGame(list.filter(p => p.o === 0), list.filter(p => p.o === 1), rec.first === 1 ? 1 : 0);
     s.pieces.forEach((p, id) => Object.assign(p, list[id])); if (rec.kind === 'pvp') s.polite = true;
-    for (const a of rec.acts) { if (each) each(s, a); apply(s, a); }
+    for (const a of rec.acts) { if (each) each(s, a); const ev = apply(s, a); if (after) after(s, a, ev); }
     if (s.winner !== rec.winner) throw new Error('wrong winner');
     return s;
   }

@@ -1,8 +1,10 @@
 /* The online server.
    Room    one object per invite code: holds the game, checks every move, sends each player only what they may see.
-   Archive one object for everything: stores finished games and the trained computer. */
+   Archive one object for everything: stores finished games and the trained computer.
+   Trainer one object: every night it studies the new games and trains, a few seconds at a time (src/learn.js). */
 import { DurableObject } from 'cloudflare:workers';
 import E from '../public/engine.js';
+import L from './learn.js';
 
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';               // no I, L or O: easy to misread
 const CODE = /^[A-HJKMNP-Z]{5}$/, WEEK = 7 * 864e5, MAX_GAME = 400_000;
@@ -13,7 +15,6 @@ export default {
     const url = new URL(req.url), path = url.pathname, archive = () => env.ARCHIVE.get(env.ARCHIVE.idFromName('main'));
     const origin = req.headers.get('origin');
     if (origin && new URL(origin).host !== url.host) return json({ error: 'other site' }, 403);
-    const trainer = !!env.TRAIN_KEY && req.headers.get('authorization') === 'Bearer ' + env.TRAIN_KEY;
 
     if (path === '/api/room' && req.method === 'POST') {
       for (let i = 0; i < 8; i++) {
@@ -34,10 +35,10 @@ export default {
       if (g?.v !== 1 || g.kind !== 'cpu' || !Array.isArray(g.init) || g.init.length !== 102 || !Array.isArray(g.acts) || g.acts.length < 20) return json({ error: 'bad' }, 400);
       return json({ saved: await archive().add('cpu', text) });
     }
-    if (path === '/api/games' && trainer) return json(await archive().list(Number(url.searchParams.get('after')) || 0));
-    if (path === '/api/model' && req.method === 'POST' && trainer) return json({ version: await archive().setModel(await req.text()) });
+    if (path === '/api/training' && req.method === 'GET') return json(await env.TRAINER.get(env.TRAINER.idFromName('main')).status());
     return json({ error: 'not found' }, 404);
-  }
+  },
+  async scheduled(event, env) { await env.TRAINER.get(env.TRAINER.idFromName('main')).begin(); }   // nightly, see wrangler.jsonc
 };
 
 export class Archive extends DurableObject {
@@ -51,8 +52,9 @@ export class Archive extends DurableObject {
     if (today >= 3000) return false;                         // a ceiling, so nobody can fill the storage
     this.sql.exec('INSERT INTO games (kind, at, game) VALUES (?, ?, ?)', kind, Date.now(), game); return true;
   }
-  list(after) { return this.sql.exec('SELECT id, kind, at, game FROM games WHERE id > ? ORDER BY id LIMIT 50', after).toArray(); }
+  list(after) { return this.sql.exec('SELECT id, kind, at, game FROM games WHERE id > ? ORDER BY id LIMIT 10', after).toArray(); }
   model() { const r = this.sql.exec('SELECT model FROM models ORDER BY version DESC LIMIT 1').toArray()[0]; return r ? JSON.parse(r.model) : null; }
+  newest() { return this.sql.exec('SELECT COALESCE(MAX(id), 0) AS n FROM games').one().n; }
   setModel(text) { JSON.parse(text); return this.sql.exec('INSERT INTO models (at, model) VALUES (?, ?) RETURNING version', Date.now(), text).one().version; }
 }
 
@@ -135,4 +137,61 @@ export class Room extends DurableObject {
   webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch { } this.gone(ws); }
   webSocketError(ws) { this.gone(ws); }
   gone(ws) { const seat = ws.deserializeAttachment()?.seat; if (this.r && (seat === 0 || seat === 1) && !this.seats(seat).filter(w => w !== ws).length) this.tell(1 - seat, { ...this.lobby(1 - seat), friend: false }); }
+}
+
+export class Trainer extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env); this.sql = ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS starts (id INTEGER PRIMARY KEY AUTOINCREMENT, start TEXT)');
+  }
+  archive() { return this.env.ARCHIVE.get(this.env.ARCHIVE.idFromName('main')); }
+  async begin() {                                          // start a night's training, if there is anything new
+    const old = await this.ctx.storage.get('job') || {};
+    if (old.phase === 'study' || old.phase === 'practice') { await this.ctx.storage.setAlarm(Date.now() + 100); return 'already running'; }
+    const newest = await this.archive().newest();
+    if (old.began && newest <= (old.after || 0)) return 'nothing new';
+    const small = this.env.TRAIN_SMALL === '1';            // a miniature run, for testing
+    await this.ctx.storage.put('job', { phase: 'study', began: Date.now(), after: old.after || 0, budget: 2500, rounds: small ? 1 : 3, last: small ? 20 : 400, fails: 0, lastResult: old.lastResult || null });
+    await this.ctx.storage.setAlarm(Date.now() + 100); return 'started';
+  }
+  async status() {                                         // public: progress only, no games
+    let j = await this.ctx.storage.get('job'); if (!j) { await this.begin(); j = await this.ctx.storage.get('job'); }   // the very first training starts by itself
+    const st = await this.ctx.storage.get('stats'), q = j.phase === 'practice' ? await this.ctx.storage.get('search') : null;
+    return { phase: j.phase, began: j.began, ended: j.ended || null, studied: st ? st.games : 0, ignored: st ? st.ignored : 0, practice: q ? { played: q.played, of: L.total(q), round: q.round, stage: q.stage } : null, lastResult: j.lastResult, slices: j.slices || 0, fails: j.fails, error: j.error || null };
+  }
+  async alarm() {
+    const db = this.ctx.storage, j = await db.get('job'); if (!j || (j.phase !== 'study' && j.phase !== 'practice')) return;
+    if (j.trying) { j.fails++; j.budget = Math.max(200, j.budget >> 1); }   // the last slice was cut off: take smaller ones
+    if (j.fails > 12) { j.phase = 'stopped'; j.trying = false; await db.put('job', j); return; }
+    j.trying = true; await db.put('job', j); await db.setAlarm(Date.now() + 90_000); await db.sync();   // a safety net if this slice dies
+    try { if (j.phase === 'study') await this.study(j); else await this.practise(j); j.error = null; }
+    catch (e) { j.fails++; j.error = String(e?.message || e).slice(0, 200); }
+    j.trying = false; j.slices = (j.slices || 0) + 1; await db.put('job', j);
+    if (j.phase === 'study' || j.phase === 'practice') await db.setAlarm(Date.now() + (j.error ? 5000 : 50)); else await db.deleteAlarm();
+  }
+  async study(j) {
+    const db = this.ctx.storage, st = await db.get('stats') || L.newStats(), page = await this.archive().list(j.after);
+    for (const g of page) { for (const s of L.learn(st, g.game)) this.sql.exec('INSERT INTO starts (start) VALUES (?)', s); j.after = g.id; }
+    await db.put('stats', st); if (page.length) return;
+    this.sql.exec('DELETE FROM starts WHERE id <= (SELECT MAX(id) FROM starts) - 1000');
+    const old = await this.archive().model() || {}, styles = old.styles?.length ? old.styles : L.STYLES;
+    if (st.games) await this.archive().setModel(JSON.stringify({ ...old, version: (old.version || 0) + 1, styles, ...L.tables(st) }));   // habits help at once
+    await db.put('search', L.newSearch(styles, j.rounds, j.last)); j.phase = 'practice';
+  }
+  async practise(j) {
+    const db = this.ctx.storage, q = await db.get('search'), old = await this.archive().model() || {}, model = old.place ? { place: old.place, moved: old.moved } : null;
+    const ids = this.sql.exec('SELECT id FROM starts').toArray().map(r => r.id);
+    for (let used = 0; used < j.budget;) {
+      const job = L.nextGame(q, ids.length);
+      if (!job) {
+        const v = L.verdict(q), styles = old.styles?.length ? old.styles : L.STYLES, st = await db.get('stats');
+        if (v.accepted) await this.archive().setModel(JSON.stringify({ ...old, version: (old.version || 0) + 1, styles: [v.style, ...styles.slice(0, 2)] }));
+        j.lastResult = { wins: v.wins, games: v.games, accepted: v.accepted, practised: q.played, computerWon: st.cpuWins, ofGames: st.cpu, lostTo: st.lostTo };
+        j.phase = 'idle'; j.ended = Date.now(); await db.delete('search'); return;
+      }
+      const row = job.start >= 0 && ids[job.start] ? this.sql.exec('SELECT start FROM starts WHERE id = ?', ids[job.start]).toArray()[0] : null;
+      const b = L.battle(job.me, job.foe, model, row && JSON.parse(row.start), job.seat); L.score(q, job, b.r); used += b.k;
+    }
+    await db.put('search', q);
+  }
 }
