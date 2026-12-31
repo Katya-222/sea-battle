@@ -12,6 +12,7 @@ const CHECKS = {
   missed: 'Ended its turn without asking a ship it was certain to beat',
   mine: 'Lost a battleship or cruiser by asking a piece that had never moved, and it was a mine or torpedo',
   escort: 'Asked the piece beside a minesweeper or torpedo boat it had just identified or sunk, and it was a mine or torpedo',
+  subs: 'Ran out of submarines while the player still had a battleship',
   fort: 'Lost a fort to a ship that had been close to it for two turns or more',
   strand: 'Moved a boat away and left its torpedo or mine stuck',
   friendly: 'Hit its own piece with a torpedo',
@@ -63,6 +64,8 @@ function review(rec, me = 1) {
   }, (s, a, evs) => {
     for (const e of evs) {
       const dead = e.dead || [], ours = dead.filter(d => d.o === me), theirs = dead.filter(d => d.o === foe);
+      const left = (o, t) => s.pieces.some(p => p.alive && p.o === o && p.t === t), sub = ours.find(d => d.t === 'SB');
+      if (sub && !left(me, 'SB') && left(foe, 'BB')) add('subs', s, xy(sub), null, []);
       if (dead.length) for (const k in trail) trail[k].dead = true;
       for (const d of theirs) if (d.t === 'MS' || d.t === 'TB') for (const p of s.pieces) if (p.o === foe && !p.known && p.id !== d.id && beside(p, d)) load[p.id] = d.t === 'MS' ? 'M' : 'T';   // stood beside a boat when it sank
       if (e.e === 'ask' && e.o === me) {
@@ -115,5 +118,5 @@ function tally(book, r) {
   for (const k in r.losses) b.losses[k] = (b.losses[k] || 0) + r.losses[k];
   return book;
 }
-const VERSION = 2;                                          // raise when the checks change: all games are then looked at again
+const VERSION = 3;                                          // raise when the checks change: all games are then looked at again
 module.exports = { VERSION, review, tally, CHECKS, newBook: () => ({ v: VERSION, after: 0, bad: 0, sums: {}, shots: {} }) };

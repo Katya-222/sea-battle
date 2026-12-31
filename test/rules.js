@@ -68,4 +68,7 @@ for(let i=0;i<60;i++){s=mk(L);s.phase='ask';s.pieces.slice(5).forEach(p=>{p.know
 {let big=0,n=0;for(let g=0;g<60;g++){const L=[...F.slice(0,2),[1,'F',0,0],[1,'F',14,0],[0,'CR',5,8],[0,'DD',6,9],[0,'CR',12,9],[1,'MS',5,3],[1,'M',6,3]];s=mk(L,1);const ai=A.create('hard');
 for(let i=0;i<4;i++)for(const id of [7,8]){const p=s.pieces[id];E.apply(s,{k:'move',id,x:p.x,y:p.y+1});E.apply(s,{k:'end'});ai.choose(E.view(s,0));if(i<3||id<8)E.apply(s,{k:'end'})}
 E.apply(s,{k:'ask',id:4,target:7});as(!s.pieces[7].alive&&s.turn===0);const a=ai.choose(E.view(s,0));n++;if(a.k==='ask'&&a.target===8)big++}as(big<n*.6,'asked the mine '+big+' of '+n)}
+// the last submarine is kept back while the enemy has battleships, and used freely once they are gone
+{const asks=gone=>{let n=0;for(let i=0;i<150;i++){s=mk([...F.slice(0,2),[1,'F',0,0],[1,'F',14,0],[0,'SB',5,6],[1,'SB',5,5],[1,'DD',9,2],[1,'BB',12,2],[1,'BB',13,2],...Array.from({length:5},(_,k)=>[0,'SB',k,8])]);s.phase='ask';
+for(const p of s.pieces)if((p.o===0&&p.t==='SB'&&p.id>4)||(gone&&p.t==='BB')){p.alive=false;p.known=true}s.pieces[5].moved=s.pieces[5].known=true;if(A.create('hard').choose(E.view(s,0)).k==='ask')n++}return n},a=asks(false),b=asks(true);console.log('last submarine traded for another: '+a+' of 150 with battleships about, '+b+' without');as(a<15&&b>100)}
 console.log('rules, flipped view, replay and saved games ok');

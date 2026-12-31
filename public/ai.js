@@ -9,9 +9,9 @@
     worlds: 48, replies: 12, wide: 40, noise: .1, askNoise: 0, forget: 0,     // effort and mistakes
     // strategy weights, found by playing thousands of games against earlier versions and against src/partner.js
     pull: 1.94, danger: 2.01, min: -0.443, tempo: 1.837, info: 1.586, know: 0.297, stale: 0.011, kin: 0.05, kv: 0.555, g2: 0.399, g3: 1.106, soft: 2,
-    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch()
+    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20, keep: 7, spent: 1.2      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch(); keep, spent: submarines, see `worth`
   };
-  const VERSION = 4;                                     // raise by one whenever the computer's play changes: reports are kept per version
+  const VERSION = 5;                                     // raise by one whenever the computer's play changes: reports are kept per version
   const LEVELS = {
     easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0 },
     mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4 },
@@ -161,7 +161,13 @@
       const mirror = beliefs({ me: foe, n: v.n, pieces: v.pieces.map(p => p.o === me && p.alive && !p.known ? { ...p, t: null } : p) }, new Set());
       const forts = o => COUNTS.F - v.pieces.filter(p => p.o === o && !p.alive && p.t === 'F').length;
       const fortVal = [0, 1].map(o => forts(o) < 2 ? L.fort * 3.5 : L.fort);
-      const val = (t, o) => t === F ? fortVal[o] : VAL[t];
+      /* Submarines are the only ships that beat battleships on their own: the fewer are left while the other side still has
+         battleships, the more each one is worth, on both sides. Once the battleships are gone they are just the weakest ship. */
+      const worth = [0, 1].map(o => {
+        const w = VAL.slice(), gone = t => v.pieces.filter(p => !p.alive && p.t === t), big = COUNTS.BB - gone('BB').filter(p => p.o !== o).length, subs = COUNTS.SB - gone('SB').filter(p => p.o === o).length;
+        w[SB] += big ? L.keep * Math.min(2, ((big + 1) / Math.max(1, subs)) ** 2) : -L.spent; return w;
+      }), MV = worth[me], FV = worth[foe];
+      const val = (t, o) => t === F ? fortVal[o] : worth[o][t];
       const grid = new Int16Array(CELLS).fill(-1), pos = {}, type = {};
       for (const p of v.pieces) if (p.alive) { const c = p.y * W + p.x; grid[c] = p.id; pos[p.id] = c; if (p.o === me) type[p.id] = IDX[p.t]; }
       const isFoe = v.pieces.map(p => p.o === foe);
@@ -218,12 +224,12 @@
         if (sure && cmp(t, n, face, sure) < 0) { evc.set(key, -99); return -99; }
         for (const ty of worlds) {
           const k = ty[u];
-          if (k === M || k === T) r += t === MS ? VAL[k] + L.tempo : VAL[k] - VAL[t];
+          if (k === M || k === T) r += t === MS ? FV[k] + L.tempo : FV[k] - MV[t];
           else if (k === A) r += blastValue(pos[u]);
           else if (k === F) r += fortVal[foe] + L.tempo;
           else {
             const m = group(pos[u], k, true, ty, -1); let lo = 1e9, sum = 0;
-            for (let i = 1; i <= m; i++) { const q = cmp(t, n, k, i), x = q > 0 ? VAL[k] * i + L.tempo : q === 0 ? VAL[k] * i - VAL[t] * n : -VAL[t] + (sure ? 0 : L.info) + L.know * VAL[k] * Math.max(0, i - sure); sum += x; if (x < lo) lo = x; }
+            for (let i = 1; i <= m; i++) { const q = cmp(t, n, k, i), x = q > 0 ? FV[k] * i + L.tempo : q === 0 ? FV[k] * i - MV[t] * n : -MV[t] + (sure ? 0 : L.info) + L.know * FV[k] * Math.max(0, i - sure); sum += x; if (x < lo) lo = x; }
             r += sure ? lo : .6 * lo + .4 * sum / m;     // they answer well more often than not
           }
         }
@@ -247,19 +253,19 @@
         let e = 0; const b = mirror[id];
         for (const k in b) {
           const q = b[k], i = IDX[k]; if (q < 1e-3) continue;
-          if (i === M || i === T) e += q * (t === MS ? VAL[i] + 1.5 : VAL[i] - VAL[t]);
+          if (i === M || i === T) e += q * (t === MS ? MV[i] + 1.5 : MV[i] - FV[t]);
           else if (i === A) e -= q * 8; else if (i === F) e += q * fortVal[me];
-          else { const x = m => { const z = cmp(t, n, i, m); return z > 0 ? VAL[i] * m + L.eager : z === 0 ? VAL[i] * m - VAL[t] * n : -VAL[t]; }; e += q * (.7 * x(1) + .3 * x(2)); }
+          else { const x = m => { const z = cmp(t, n, i, m); return z > 0 ? MV[i] * m + L.eager : z === 0 ? MV[i] * m - FV[t] * n : -FV[t]; }; e += q * (.7 * x(1) + .3 * x(2)); }
         }
         r = 1 / (1 + Math.exp(-(e - L.shy) / 1.5)); temptC.set(key, r); return r;
       }
       /* what we lose if an enemy group (t, n) asks our piece id and we answer as well as we can */
       function lossTo(t, n, id, m) {
         const k = type[id];
-        if (k === M || k === T) return t === MS ? VAL[k] + 1 : VAL[k] - VAL[t];
+        if (k === M || k === T) return t === MS ? MV[k] + 1 : MV[k] - FV[t];
         if (k === F) return fortVal[me]; if (k === A) return 4;
         let best = 1e9;
-        for (let i = 1; i <= m; i++) { const z = cmp(t, n, k, i), x = z > 0 ? VAL[k] * i + L.tempo : z === 0 ? VAL[k] * i - VAL[t] * n : -VAL[t]; if (x < best) best = x; }
+        for (let i = 1; i <= m; i++) { const z = cmp(t, n, k, i), x = z > 0 ? MV[k] * i + L.tempo : z === 0 ? MV[k] * i - FV[t] * n : -FV[t]; if (x < best) best = x; }
         return best;
       }
 
@@ -271,7 +277,7 @@
             const u = grid[nb]; if (u < 0 || !isFoe[u]) continue;
             const t = ty[u]; if (t >= SHIPS) continue;
             const n = group(nb, t, true, ty, -1), q = tempt(t, n, id) + .05, z = cmp(t, n, k, i);
-            w += q; sc += q * (z > 0 ? VAL[k] * i : z === 0 ? VAL[k] * i - VAL[t] * n : -VAL[t] + .25 * i);
+            w += q; sc += q * (z > 0 ? MV[k] * i : z === 0 ? MV[k] * i - FV[t] * n : -FV[t] + .25 * i);
           }
           sc = (w ? sc / w : i) + (rnd() - .5) * L.askNoise;
           if (sc < best.sc) best = { sc, n: i };
