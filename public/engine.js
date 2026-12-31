@@ -66,9 +66,11 @@
       }
       edge = next;
     }
-    const boat = p.t === 'T' ? 'TB' : p.t === 'M' ? 'MS' : null;    // must end its move on one of the 8 squares around its boat
+    const boat = p.t === 'T' ? 'TB' : p.t === 'M' ? 'MS' : null;    // moves only from one of the 8 squares around a boat to another square around that same boat
     if (!boat) return out;
-    return out.filter(c => side(s, p.o).some(q => q.t === boat && Math.max(Math.abs(q.x - c.x), Math.abs(q.y - c.y)) === 1));
+    const by = (q, c) => Math.max(Math.abs(q.x - c.x), Math.abs(q.y - c.y)) === 1;
+    const boats = side(s, p.o).filter(q => q.t === boat && (s.old || by(q, p)));   // s.old: see redo()
+    return out.filter(c => boats.some(q => by(q, c)));
   }
 
   function fireDirs(s, p) {                                         // directions a torpedo may be fired in
@@ -217,7 +219,8 @@
     return s;
   }
   /* 'mode' is written into a record when a game moves between a friend and the computer, which changes who must answer. */
-  const redo = (s, a) => { if (a.k === 'mode') { s.polite = !!a.polite; return []; } return apply(s, a); };
+  const redo = (s, a) => { if (a.k === 'mode') { s.polite = !!a.polite; return []; } s.old = true; try { return apply(s, a); } finally { delete s.old; } };
+  /* s.old: until 31 December 2026 a mine or torpedo could also rejoin a boat from outside. Games recorded then must still replay. */
   function replay(rec, each, after) {
     const s = origin(rec);
     for (const a of rec.acts) { if (each) each(s, a); const ev = redo(s, a); if (after) after(s, a, ev); }

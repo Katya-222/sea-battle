@@ -11,7 +11,7 @@
     BB: 'Beats every single ship except a submarine.', CR: 'Beats single destroyers and everything below.', DD: 'Beats single frigates and everything below.',
     FR: 'Beats torpedo boats, minesweepers and submarines.', TB: 'Can move two squares. Escorts and launches torpedoes.', MS: 'Clears mines safely and escorts your own.',
     SB: 'Can move two squares. The weakest ship, but it beats a battleship.', F: 'Never moves. Lose both and you lose the game.',
-    A: 'Destroys everything in a 5×5 square, including your own pieces.', T: 'Must end its move on one of the 8 squares around a torpedo boat. To fire it, a side must touch the boat.', M: 'Must end its move on one of the 8 squares around a minesweeper.'
+    A: 'Destroys everything in a 5×5 square, including your own pieces.', T: 'Moves only around a torpedo boat, within the 8 squares that surround it. To fire it, a side must touch the boat.', M: 'Moves only around a minesweeper, within the 8 squares that surround it.'
   };
   const TYPES = Object.keys(NAME), num = ['', 'one', 'two', 'three'], cap = s => s[0].toUpperCase() + s.slice(1);
   const say = (t, n) => E.isShip(t) ? num[n] + ' ' + NAME[t][n > 1 ? 1 : 0] : (/^a/.test(NAME[t][0]) ? 'an ' : 'a ') + NAME[t][0];
@@ -194,7 +194,7 @@
     if (s && s.t === 'A') acts.unshift(btn('Detonate', () => act({ k: 'bomb', id: s.id }), 'fire'));
     let text = tg.length ? 'Move a piece, or click a flashing enemy piece to ask it.' : 'Click one of your pieces, then a marked square.';
     if (s && pend) return marks([pend]), sea.lastChild.classList.add('hov'), status('Move here?', `${cap(NAME[s.t][0])}: check the marked square.`, [btn('Move', () => act({ k: 'move', id: s.id, ...pend }), 'go'), btn('Cancel', () => { pend = null; refresh(); })]);
-    if (s) { text = `${cap(NAME[s.t][0])}: ${TIP[s.t]}`; if (s.fly) text = 'This torpedo is running. It moves by itself.'; else if (s.t !== 'F' && !E.movesFor(v, s).length) text += ' It can’t move from here now.'; }
+    if (s) { text = `${cap(NAME[s.t][0])}: ${TIP[s.t]}`; if (s.fly) text = 'This torpedo is running. It moves by itself.'; else if (s.t !== 'F' && !E.movesFor(v, s).length) text += s.t === 'T' || s.t === 'M' ? ` It can’t move now. ${s.t === 'T' ? 'A torpedo boat' : 'A minesweeper'} has to be on one of the 8 squares around it, with room to move.` : ' It can’t move from here now.'; }
     status('Your turn', text, acts);
   }
 

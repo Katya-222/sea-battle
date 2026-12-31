@@ -321,7 +321,10 @@
           if (Math.abs(c.x - p.x) + Math.abs(c.y - p.y) > 1) sc -= .15;
           if (!p.moved && p.y === (me ? 0 : H - 1)) sc -= L.home;   // keep the back row from giving the forts away
           for (const q of trail) if (q.id === id && q.x === c.x && q.y === c.y) sc -= 2.5;
-          if (t === TB && !p.known) for (const q of mine) if (q.t === 'T' && !q.fly && Math.max(Math.abs(q.x - p.x), Math.abs(q.y - p.y)) < 2 && Math.abs(q.x - c.x) + Math.abs(q.y - c.y) > 3) sc -= .5;
+          if (t === TB || t === MS) {                    // leaving a torpedo or mine without a boat strands it
+            const by = (q, z) => Math.max(Math.abs(q.x - z.x), Math.abs(q.y - z.y)) < 2;
+            for (const q of mine) if (q.t === (t === TB ? 'T' : 'M') && !q.fly && by(q, p) && !by(q, c) && !mine.some(z => z !== p && z.t === p.t && by(q, z))) sc -= t === TB ? .6 : .15;
+          }
           list.push({ sc, id, c0, c1, a: { k: 'move', id, x: c.x, y: c.y } });
         }
         if (t === T) for (const d of E.fireDirs(s, p)) for (let i = 1; i < 12; i++) {

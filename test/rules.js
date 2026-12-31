@@ -17,11 +17,18 @@ s=mk([...F,[0,'BB',5,5],[1,'CR',5,4],[1,'CR',5,3]]);E.apply(s,{k:'ask',id:6,targ
 // torpedo: 4 squares, then continues on own next turn
 s=mk([...F,[0,'TB',5,9],[0,'T',5,8],[1,'BB',5,2]]);as.deepEqual(E.fireDirs(s,s.pieces[7]),[0,1,3]);E.apply(s,{k:'fire',id:7,dir:0});as.equal(s.pieces[7].y,4);E.apply(s,{k:'end'});as.equal(s.turn,1);as(s.pieces[8].alive);E.apply(s,{k:'end'});as(!s.pieces[8].alive&&!s.pieces[7].alive);
 // escort
-s=mk([...F,[0,'TB',5,8],[0,'T',5,9],[0,'M',9,9]]);as.equal(E.movesFor(s,s.pieces[8]).length,0);E.apply(s,{k:'move',id:6,x:5,y:7});as.deepEqual(E.movesFor(s,s.pieces[7]).map(c=>c.x+','+c.y).sort(),['5,8']);
+s=mk([...F,[0,'TB',5,8],[0,'T',5,9],[0,'M',9,9]]);as.equal(E.movesFor(s,s.pieces[8]).length,0);E.apply(s,{k:'move',id:6,x:5,y:7});as.equal(E.movesFor(s,s.pieces[7]).length,0);/* the boat left it behind */as.throws(()=>{s.phase='move';E.apply(s,{k:'move',id:7,x:5,y:8})});s.phase='ask';
 as.throws(()=>E.apply(s,{k:'move',id:6,x:5,y:6}));
 s=mk([...F,[0,'MS',0,1],[0,'MS',14,1]]);E.apply(s,{k:'ask',id:6,target:2});E.apply(s,{k:'ask',id:7,target:3});as.equal(s.winner,0);
 // diagonal escort
 s=mk([...F,[0,'TB',5,6],[0,'T',5,7]]);as.deepEqual(E.movesFor(s,s.pieces[7]).map(c=>c.x+','+c.y).sort(),['4,7','6,7']);
+// beside one boat, a square around only another boat is not allowed; a diagonal start is fine
+s=mk([...F,[0,'MS',5,6],[0,'M',6,7],[0,'MS',8,8]]);as.deepEqual(E.movesFor(s,s.pieces[7]).map(c=>c.x+','+c.y).sort(),['5,7','6,6']);
+// a game recorded under the old rule still replays, and carries on under the new one
+{const a=A.arrange(0),b=A.arrange(1),at=(l,t,x,y)=>{const p=l.find(p=>p.t===t),q=l.find(q=>q.x===x&&q.y===y);if(q){q.x=p.x;q.y=p.y}p.x=x;p.y=y;return p};const w=a.filter(p=>p.t!=='TB'&&p.t!=='T'&&p.t!=='SB'),g=[];
+const cells=[];for(let y=11;y>7;y--)for(let x=14;x>=0;x--)if(!(x<3))cells.push([x,y]);const rest=a.filter(p=>!(p.t==='TB'||p.t==='T'));const tb=a.filter(p=>p.t==='TB'),to=a.filter(p=>p.t==='T');[tb[0].x,tb[0].y]=[0,8];[to[0].x,to[0].y]=[0,9];[...rest,...tb.slice(1),...to.slice(1)].forEach((p,i)=>{if(i<cells.length)[p.x,p.y]=cells[i];else[p.x,p.y]=[1+(i-cells.length)%2,11-((i-cells.length)>>1)]});
+const s=E.newGame(a,b,0),rec=E.record(s,'pvp',{}),T=s.pieces.find(p=>p.o===0&&p.x===0&&p.y===9).id,B=s.pieces.find(p=>p.o===0&&p.x===0&&p.y===8).id;rec.acts=[{k:'move',id:B,x:0,y:7},{k:'end'},{k:'end'},{k:'move',id:T,x:0,y:8},{k:'end'}];
+const r=E.rebuild(rec).state;as.equal(r.pieces[T].y,8);as(!('old' in r));s.polite=true;E.apply(s,rec.acts[0]);E.apply(s,rec.acts[1]);E.apply(s,rec.acts[2]);as.throws(()=>E.apply(s,rec.acts[3]))}
 // torpedo asked: explodes; minesweeper safe; running one can't be asked
 s=mk([...F,[0,'DD',5,5],[1,'T',5,4]]);E.apply(s,{k:'ask',id:6,target:7});as(!s.pieces[6].alive&&!s.pieces[7].alive&&s.turn===1);
 s=mk([...F,[0,'MS',5,5],[1,'T',5,4]]);E.apply(s,{k:'ask',id:6,target:7});as(s.pieces[6].alive&&!s.pieces[7].alive&&s.turn===0);
