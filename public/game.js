@@ -123,7 +123,11 @@
     if (c > 38) { d.style.left = (x < 8 ? (x + 2.15) * c : (x - 1.15) * c - d.offsetWidth) + 'px'; d.style.top = Math.max(0, Math.min(sea.clientHeight - d.offsetHeight, (y + .5) * c - d.offsetHeight / 2)) + 'px'; }
     d.querySelector('button').focus({ preventScroll: true });
   }
-  const sideways = matchMedia('(max-height:520px) and (min-width:560px) and (orientation:landscape)');
+  const root = document.documentElement, sideways = { get matches() { return root.classList.contains('wide'); } };
+  /* When the page is drawn turned (html.rot), screen positions have to be turned back. */
+  const rot = () => root.classList.contains('rot');
+  const pt = e => rot() ? { x: e.clientY, y: innerWidth - e.clientX } : { x: e.clientX, y: e.clientY };
+  const rect = el => { const r = el.getBoundingClientRect(); return rot() ? { left: r.top, top: innerWidth - r.right, width: r.height, height: r.width } : r; };
   const more = b => { b.more = true; return b; };                  // on a sideways phone this one goes in the drawer
   const drawer = on => { document.querySelector('aside').classList.toggle('open', on); $('bMore').setAttribute('aria-expanded', on); };
   const dot = () => $('bMore').classList.toggle('dot', $('bFriends').classList.contains('go') || !!(room && (room.info.copyAsk || (mode === 'setup' && !room.info.joined))));
@@ -302,7 +306,7 @@
   /* Pointer input, the same for mouse and touch. A tap acts when the finger lifts, and snaps to the nearest thing that
      makes sense. Dragging a piece moves it (lifted above the finger); dragging water pans a zoomed board; two fingers zoom. */
   const view = $('view'), fingers = new Map(); let down = null, pinch = null, zoom = 1;
-  const spot = e => { const r = sea.getBoundingClientRect(); return { fx: (e.clientX - r.left) / r.width * 15, fy: (e.clientY - r.top) / r.height * 12 }; };
+  const spot = e => { const r = rect(sea), p = pt(e); return { fx: (p.x - r.left) / r.width * 15, fy: (p.y - r.top) / r.height * 12 }; };
   const cellAt = p => { const x = Math.floor(p.fx), y = Math.floor(p.fy); return E.inside(x, y) ? { x, y } : null; };
   const closest = (p, list, max) => { let best = null, d = max; const k = Math.sqrt(sea.clientWidth / 15 / (sea.clientHeight / 12)); for (const c of list) { const q = Math.hypot((c.x + .5 - p.fx) * k, (c.y + .5 - p.fy) / k); if (q < d) { d = q; best = c; } } return best; };
   const myTurn = () => { if (busy || mode !== 'play') return null; const v = match.view(); return v.actor === ME && v.winner === null && v.phase !== 'answer' ? v : null; };
@@ -325,15 +329,29 @@
   /* sideways phone: the title bar's buttons live in the drawer; swipe left on the strip to open it, right to close */
   const head = document.querySelector('header');
   function turn() { if (sideways.matches) $('drawer').prepend(head); else document.body.insertBefore(head, document.querySelector('main')); drawer(false); if (zoom > 1) setZoom(1); if (!busy && (mode === 'setup' || match)) refresh(); }
-  sideways.addEventListener('change', turn);
+  let shape = root.className;
+  const reshape = () => { if (/^(text|search)$/.test(document.activeElement?.type || '')) return; layout(); if (root.className !== shape) { shape = root.className; turn(); } }; addEventListener('resize', reshape); addEventListener('focusout', () => setTimeout(reshape, 300)); addEventListener('orientationchange', reshape);
+  $('upright').checked = store.get('sb-upright') === true; $('upright').onchange = e => { store.set('sb-upright', e.target.checked); if (e.target.checked && document.fullscreenElement) document.exitFullscreen(); $('rules').close(); reshape(); };
+  /* Start screen on phones: browsers only allow full screen after a tap. Android also locks the screen sideways;
+     iPhones allow neither, so there the page turns itself, and the home screen icon gives full screen. */
+  const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+  async function goFull() {
+    try { if (!document.fullscreenElement) await root.requestFullscreen({ navigationUI: 'hide' }); } catch { return; }
+    if (root.classList.contains('phone') && store.get('sb-upright') !== true) try { await screen.orientation.lock('landscape'); } catch { }
+  }
+  if (root.classList.contains('phone') && !installed && (document.fullscreenEnabled || !store.get('sb-started'))) {
+    $('start').hidden = false; document.querySelector('#start .fleetrow').innerHTML = ['BB', 'CR', 'DD', 'FR', 'TB', 'MS', 'SB'].map(chip).join('');
+    if (!document.fullscreenEnabled) { $('startTip').hidden = false; $('startTip').textContent = 'Turn your phone sideways. For full screen, tap Share, then “Add to Home Screen”, and open the game from there.'; }
+    $('bPlay').onclick = () => { $('start').hidden = true; store.set('sb-started', true); if (document.fullscreenEnabled) goFull(); };
+  } else if (installed && store.get('sb-upright') !== true) try { screen.orientation.lock('landscape').catch(() => { }); } catch { }
   $('bMore').onclick = () => drawer(true);
   { const side = document.querySelector('aside'); let t0 = null;
-    side.addEventListener('touchstart', e => { t0 = e.touches[0]; }, { passive: true });
-    side.addEventListener('touchmove', e => { if (!t0 || !sideways.matches || e.target.type === 'range') return; const a = e.touches[0]; if (e.cancelable && Math.abs(a.clientX - t0.clientX) > Math.abs(a.clientY - t0.clientY)) e.preventDefault(); }, { passive: false });   // ours, not a scroll
-    side.addEventListener('touchend', e => { if (!t0 || !sideways.matches || e.target.type === 'range') return; const a = e.changedTouches[0], dx = a.clientX - t0.clientX, dy = a.clientY - t0.clientY; if (Math.abs(dx) > 30 && Math.abs(dx) > 1.5 * Math.abs(dy)) drawer(dx < 0); }, { passive: true });
+    side.addEventListener('touchstart', e => { t0 = pt(e.touches[0]); }, { passive: true });
+    side.addEventListener('touchmove', e => { if (!t0 || !sideways.matches || e.target.type === 'range') return; const a = pt(e.touches[0]); if (e.cancelable && Math.abs(a.x - t0.x) > Math.abs(a.y - t0.y)) e.preventDefault(); }, { passive: false });   // ours, not a scroll
+    side.addEventListener('touchend', e => { if (!t0 || !sideways.matches || e.target.type === 'range') return; const a = pt(e.changedTouches[0]), dx = a.x - t0.x, dy = a.y - t0.y; if (Math.abs(dx) > 30 && Math.abs(dx) > 1.5 * Math.abs(dy)) drawer(dx < 0); }, { passive: true });
     side.addEventListener('click', e => { if (e.target === side && side.classList.contains('open')) drawer(false); }); }
   $('drawer').addEventListener('click', e => { const b = e.target.closest('button'); if (b && (b.closest('header') || b.closest('#extra'))) drawer(false); });
-  if (document.fullscreenEnabled) { $('bFull').hidden = false; $('bFull').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => { }); drawer(false); }; document.addEventListener('fullscreenchange', () => { $('bFull').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; }); }
+  if (document.fullscreenEnabled) { $('bFull').hidden = false; $('bFull').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : goFull(); drawer(false); }; document.addEventListener('fullscreenchange', () => { $('bFull').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; }); }
   const sizer = new ResizeObserver(() => { sizes(); if (view.clientWidth >= 860 && zoom > 1) setZoom(1); }); sizer.observe(view);
   $('bZoom').onclick = () => { setZoom(zoom > 1 ? 1 : 44 / (sea.clientWidth / 15)); if (zoom > 1) look(7, mode === 'setup' ? 9 : 7); };
   function look(x, y) { if (zoom > 1) { const c = sea.clientWidth / 15, r = sea.clientHeight / 12; view.scrollTo({ left: (x + .5) * c - view.clientWidth / 2, top: (y + .5) * r - view.clientHeight / 2, behavior: 'smooth' }); } }
@@ -347,13 +365,13 @@
     if (fingers.size > 2) return;
     const p = spot(e), c = cellAt(p); if (!c) return;
     if (cur) { cur = null; if (!busy) refresh(); }
-    down = { p, c, px: e.clientX, py: e.clientY, sl: view.scrollLeft, st: view.scrollTop, id: e.pointerId };
+    down = { p, c, px: pt(e).x, py: pt(e).y, sl: view.scrollLeft, st: view.scrollTop, id: e.pointerId };
   });
   addEventListener('pointermove', e => {
     if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
-    if (pinch && fingers.size === 2) { const [a, b] = [...fingers.values()], r = view.getBoundingClientRect(); setZoom(pinch.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d, (a.clientX + b.clientX) / 2 - r.left, (a.clientY + b.clientY) / 2 - r.top); return; }
+    if (pinch && fingers.size === 2) { const [a, b] = [...fingers.values()], r = rect(view), m = pt({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 }); setZoom(pinch.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d, m.x - r.left, m.y - r.top); return; }
     if (!down || e.pointerId !== down.id) return;
-    const dx = e.clientX - down.px, dy = e.clientY - down.py;
+    const dx = pt(e).x - down.px, dy = pt(e).y - down.py;
     if (!down.live && !down.pan) {
       if (Math.hypot(dx, dy) < (touch ? 9 : 5)) return;
       const v = mode === 'play' ? myTurn() : null, here = q => q.x === down.c.x && q.y === down.c.y;

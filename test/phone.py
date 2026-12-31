@@ -5,7 +5,7 @@ U='http://localhost:8787'; errs=[]
 with sync_playwright() as p:
     b=p.chromium.launch()
     def page(w,h,touch=True,**k):
-        c=b.new_context(viewport={'width':w,'height':h},has_touch=touch,is_mobile=touch,device_scale_factor=2 if touch else 1,**k); g=c.new_page(); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(U); g.wait_for_selector('#bFriends:not([hidden])',state='attached'); return g
+        c=b.new_context(viewport={'width':w,'height':h},has_touch=touch,is_mobile=touch,device_scale_factor=2 if touch else 1,**k); g=c.new_page(); g.on('pageerror',lambda e:errs.append(str(e))); c.add_init_script("localStorage.setItem('sb-started','true');localStorage.setItem('sb-upright','true')") if touch else None; g.goto(U); g.locator('#bPlay').tap() if touch and g.locator('#bPlay').is_visible() else None; g.wait_for_selector('#bFriends:not([hidden])',state='attached'); return g
     g=page(390,760); box=lambda:g.locator('#sea').bounding_box()
     def pos(x,y): r=box(); return r['x']+x*r['width']/15,r['y']+y*r['height']/12
     tap=lambda x,y:(g.touchscreen.tap(*pos(x,y)),g.wait_for_timeout(60))

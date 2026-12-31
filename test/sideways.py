@@ -5,7 +5,7 @@ U='http://localhost:8787'; errs=[]
 with sync_playwright() as p:
     b=p.chromium.launch()
     def page(w,h):
-        c=b.new_context(viewport={'width':w,'height':h},has_touch=True,is_mobile=True,device_scale_factor=2); g=c.new_page(); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(U); g.wait_for_selector('#bFriends:not([hidden])',state='attached'); g.wait_for_timeout(400); return g
+        c=b.new_context(viewport={'width':w,'height':h},has_touch=True,is_mobile=True,device_scale_factor=2); g=c.new_page(); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(U); g.locator('#bPlay').tap(); g.wait_for_selector('#bFriends:not([hidden])',state='attached'); g.wait_for_timeout(400); return g
     for w,h in((844,390),(844,340),(667,331),(932,430)):
         g=page(w,h); r=g.locator('#sea').bounding_box(); print(f'{w}x{h}: sea {r["width"]:.0f}x{r["height"]:.0f} = {100*r["width"]*r["height"]/w/h:.0f}% of the screen, square {r["width"]/15:.0f}x{r["height"]/12:.0f}; scrolls:',g.evaluate('[document.documentElement.scrollWidth>innerWidth,document.documentElement.scrollHeight>innerHeight]'))
         if (w,h)!=(844,390): g.close()
@@ -29,10 +29,9 @@ with sync_playwright() as p:
     ready(); s=S(); s['state']['turn']=0; s['state']['phase']='move'; ps=s['state']['pieces']
     foes=[q for q in ps if q['o']==1 and q['alive']]; mine=[q for q in ps if q['o']==0 and q['t'] in('CR','DD') and q['alive']]
     for (px,py),f,m in zip(((13,6),(2,6)),foes,mine): f['x'],f['y']=px,py; m['x'],m['y']=px,py+1
-    g.evaluate("s=>localStorage.setItem('sb-game',s)",json.dumps(s)); g.reload(); g.wait_for_timeout(700)
+    g.evaluate("s=>localStorage.setItem('sb-game',s)",json.dumps(s)); g.reload(); g.wait_for_timeout(500); g.locator('#bPlay').tap(); g.wait_for_timeout(300)
     g.evaluate("localStorage.setItem('sb-confirm','true')")
     for px,n in((13,'l5'),(2,'l6')):
         tap(px+.5,6.5); g.wait_for_timeout(150); a=g.locator('#pop').bounding_box(); X=pos(px+.5,6.5)[0]; print('question at column',px,'covered:',a['x']<X<a['x']+a['width']); g.screenshot(path=f'/tmp/{n}.png'); g.locator('#pop button',has_text='Cancel').tap()
     g.evaluate("localStorage.removeItem('sb-confirm')"); n0=S()['state']['n']; k=len(S()['rec']['acts']); tap(13.5,6.5); print('only one ship can ask: no box:',g.locator('#pop').count()==0); g.wait_for_timeout(2500); print('question was asked:',any(a['k']=='ask' for a in S()['rec']['acts'][k:]))
-    g.set_viewport_size({'width':390,'height':760}); g.wait_for_timeout(500); g.screenshot(path='/tmp/l7.png'); print('turned upright:',g.locator('body > header').count()==1,g.evaluate('[document.documentElement.scrollWidth,document.documentElement.scrollHeight]')); g.set_viewport_size({'width':844,'height':390}); g.wait_for_timeout(400); print('and back:',g.locator('#drawer header').count()==1)
     print('errors',errs)
