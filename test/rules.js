@@ -64,4 +64,8 @@ s=B2([[0,'A',5,6],[1,'A',7,6],[0,'DD',9,6]],{rules:1});E.apply(s,{k:'bomb',id:6}
 // the computer never asks a group it has already seen to be too strong, on any level, but still takes one it can beat
 for(const level of ['easy','mid','hard'])for(const [n,ask] of [[3,false],[2,true]]){const L=[...F.slice(0,4),[0,'TB',3,4],[1,'SB',2,4],[1,'SB',2,3],[1,'SB',3,3]].slice(0,5+n);
 for(let i=0;i<60;i++){s=mk(L);s.phase='ask';s.pieces.slice(5).forEach(p=>{p.known=p.moved=true});const a=A.create(level).choose(E.view(s,0));if(!ask)as.equal(a.k,'end',level);else if(level==='hard')as.equal(a.k,'ask')}}
+// a piece that travelled with a boat is approached with care; one that moved alone can't be a mine
+{let big=0,n=0;for(let g=0;g<60;g++){const L=[...F.slice(0,2),[1,'F',0,0],[1,'F',14,0],[0,'CR',5,8],[0,'DD',6,9],[0,'CR',12,9],[1,'MS',5,3],[1,'M',6,3]];s=mk(L,1);const ai=A.create('hard');
+for(let i=0;i<4;i++)for(const id of [7,8]){const p=s.pieces[id];E.apply(s,{k:'move',id,x:p.x,y:p.y+1});E.apply(s,{k:'end'});ai.choose(E.view(s,0));if(i<3||id<8)E.apply(s,{k:'end'})}
+E.apply(s,{k:'ask',id:4,target:7});as(!s.pieces[7].alive&&s.turn===0);const a=ai.choose(E.view(s,0));n++;if(a.k==='ask'&&a.target===8)big++}as(big<n*.6,'asked the mine '+big+' of '+n)}
 console.log('rules, flipped view, replay and saved games ok');

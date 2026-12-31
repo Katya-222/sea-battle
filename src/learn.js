@@ -7,7 +7,7 @@
 const E = require('../public/engine.js'), A = require('../public/ai.js'), P = require('./partner.js');
 
 const RANGE = {
-  pull: [.5, 12], danger: [.1, 5], min: [-.5, 3], tempo: [0, 5], info: [0, 3], know: [0, .5], stale: [0, .02], kin: [.05, 2], solo: [0, 1], join: [0, 2], gather: [1, 6], kv: [0, 1],
+  pull: [.5, 12], danger: [.1, 5], min: [-.5, 3], tempo: [0, 5], info: [0, 3], know: [0, .5], stale: [0, .02], kin: [.05, 2], solo: [0, 1], join: [0, 2], gather: [1, 6], buddy: [1, 8], escort: [1, 40], kv: [0, 1],
   g2: [.2, 1.3], g3: [.2, 1.4], soft: [.4, 4], rest: [0, 1.2], guard: [0, 9], fort: [10, 100], home: [0, 2.5], idle: [0, 4], shot: [-1, 3],
   shy: [-3, 3], via: [.3, 1.1], eager: [0, 5], lone: [-1, 3]
 };

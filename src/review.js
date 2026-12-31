@@ -11,6 +11,7 @@ const CHECKS = {
   left: 'Left a piece beside a ship it knew was stronger, and lost it next turn',
   missed: 'Ended its turn without asking a ship it was certain to beat',
   mine: 'Lost a battleship or cruiser by asking a piece that had never moved, and it was a mine or torpedo',
+  escort: 'Asked the piece beside a minesweeper or torpedo boat it had just identified or sunk, and it was a mine or torpedo',
   fort: 'Lost a fort to a ship that had been close to it for two turns or more',
   strand: 'Moved a boat away and left its torpedo or mine stuck',
   friendly: 'Hit its own piece with a torpedo',
@@ -32,7 +33,7 @@ const shot = s => s.pieces.filter(p => p.alive).map(p => [p.o, p.t, p.x, p.y, p.
 
 /* Replays one game. Returns { ai, level, over, won, turns, found: [{id, n, at, from, note, board}], losses: {how: count} } */
 function review(rec, me = 1) {
-  const found = [], losses = {}, foe = 1 - me, killedBy = {}, close = {}, trail = {}; let last = null, before = null, q0 = null, acted = false, reach = {}, turnEnd = null, n = 1;
+  const found = [], losses = {}, foe = 1 - me, killedBy = {}, load = {}, close = {}, trail = {}; let last = null, before = null, q0 = null, acted = false, reach = {}, turnEnd = null, n = 1;
   const add = (id, s, at, from, note, board) => found.push({ id, n: s.n, at, from, note, board: board || shot(s) });
   const lose = (how, d) => { const k = how + '|' + d.t; losses[k] = (losses[k] || 0) + 1; };
   const xy = p => [p.x, p.y];
@@ -63,10 +64,12 @@ function review(rec, me = 1) {
     for (const e of evs) {
       const dead = e.dead || [], ours = dead.filter(d => d.o === me), theirs = dead.filter(d => d.o === foe);
       if (dead.length) for (const k in trail) trail[k].dead = true;
+      for (const d of theirs) if (d.t === 'MS' || d.t === 'TB') for (const p of s.pieces) if (p.o === foe && !p.known && p.id !== d.id && beside(p, d)) load[p.id] = d.t === 'MS' ? 'M' : 'T';   // stood beside a boat when it sank
       if (e.e === 'ask' && e.o === me) {
         for (const d of ours) lose(e.r === 'mine' ? 'its question hit a mine or torpedo' : e.r === 'equal' ? 'its question, equal strength' : 'its question, too weak', d);
         const q = s.pieces.find(p => p.x === e.x && p.y === e.y && (p.alive || theirs.some(d => d.id === p.id))), b = before || q0;
         if (e.r === 'lose' && q) { const k = killedBy[q.id] = (killedBy[q.id] || 0) + 1; if (k >= 3) add('feeding', s, [e.x, e.y], b && b.from, [ours[0].t, 1, e.t, e.n, k], b && b.board); }
+        if (e.r === 'mine' && b && q && (load[q.id] === e.t || s.pieces.some(z => z.alive && z.known && z.o === foe && z.t === (e.t === 'M' ? 'MS' : 'TB') && beside(z, q)))) add('escort', s, [e.x, e.y], b.from, [ours[0].t, 1, e.t, 1], b.board);
         if (e.r === 'mine' && b && !b.moved && ours.some(d => d.t === 'BB' || d.t === 'CR')) add('mine', s, [e.x, e.y], b.from, [ours[0].t, 1, e.t, 1], b.board);
       } else if (e.e === 'ask' && e.o === foe) {
         for (const d of ours) {
@@ -112,4 +115,5 @@ function tally(book, r) {
   for (const k in r.losses) b.losses[k] = (b.losses[k] || 0) + r.losses[k];
   return book;
 }
-module.exports = { review, tally, CHECKS, newBook: () => ({ after: 0, bad: 0, sums: {}, shots: {} }) };
+const VERSION = 2;                                          // raise when the checks change: all games are then looked at again
+module.exports = { VERSION, review, tally, CHECKS, newBook: () => ({ v: VERSION, after: 0, bad: 0, sums: {}, shots: {} }) };

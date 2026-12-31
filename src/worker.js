@@ -317,7 +317,7 @@ export class Trainer extends DurableObject {
   /* Mistakes the computer keeps making (src/review.js): looks at the games that are new, then returns the totals. */
   report() { return this.reporting ??= this.reviewNew().finally(() => { this.reporting = null; }); }
   async reviewNew() {
-    const book = await this.ctx.storage.get('book') || R.newBook(); let seen = 0;
+    let book = await this.ctx.storage.get('book'), seen = 0; if (!book || book.v !== R.VERSION) book = R.newBook();
     for (let k = 0; k < 5; k++) {                          // up to 50 games at a time; the next visit goes on from there
       const page = await this.archive().list(book.after); if (!page.length) break;
       for (const g of page) {

@@ -1,75 +1,77 @@
 {
  "easy": {
-  "ai": 3,
-  "games": 35,
+  "ai": 4,
+  "games": 38,
   "n": {
-   "walked": 2,
-   "strand": 5.54,
-   "shuffle": 1.8,
-   "skipped": 14.57,
-   "mine": 1.26,
-   "left": 0.37,
-   "fort": 0.06
+   "strand": 6.58,
+   "escort": 0.74,
+   "walked": 1.74,
+   "mine": 0.97,
+   "shuffle": 2.05,
+   "skipped": 5.61,
+   "left": 0.24,
+   "fort": 0.08
   },
   "losses": {
-   "its question, too weak": 4.86,
-   "its question hit a mine or torpedo": 3.34,
-   "its own bomb": 1.29,
-   "the player’s question": 16.86,
-   "the player’s bomb": 5.17,
-   "its question, equal strength": 2.37,
-   "the player’s torpedo": 0.91,
-   "the player asked its mine or torpedo": 3.54,
-   "the player’s question, equal strength": 1.86
+   "its question, too weak": 4.5,
+   "the player’s question": 17.29,
+   "the player’s question, equal strength": 2.18,
+   "the player’s torpedo": 0.92,
+   "its question hit a mine or torpedo": 2.95,
+   "its question, equal strength": 2.08,
+   "the player asked its mine or torpedo": 2.95,
+   "the player’s bomb": 3.5,
+   "its own bomb": 1.37
   }
  },
  "mid": {
-  "ai": 3,
-  "games": 33,
+  "ai": 4,
+  "games": 38,
   "n": {
-   "strand": 4.42,
-   "walked": 0.97,
-   "shuffle": 0.3,
-   "mine": 1.06,
-   "skipped": 8.15,
-   "left": 0.12,
+   "strand": 4.37,
+   "mine": 1.18,
+   "escort": 0.87,
+   "walked": 1.24,
+   "shuffle": 0.42,
    "wasted": 0.03,
+   "skipped": 10.5,
    "fort": 0.03
   },
   "losses": {
-   "the player asked its mine or torpedo": 3.64,
-   "its question, equal strength": 2.39,
-   "the player’s question": 16.39,
-   "its question, too weak": 6.09,
-   "the player’s bomb": 3.64,
-   "the player’s question, equal strength": 2.06,
-   "its question hit a mine or torpedo": 4.06,
-   "the player’s torpedo": 0.67,
-   "its own bomb": 1.27
+   "the player’s bomb": 3.39,
+   "the player’s question": 15.18,
+   "its own bomb": 1.18,
+   "its question, too weak": 5.74,
+   "its question, equal strength": 2.61,
+   "its question hit a mine or torpedo": 4.16,
+   "the player asked its mine or torpedo": 3.79,
+   "the player’s question, equal strength": 2.87,
+   "the player’s torpedo": 0.45
   }
  },
  "hard": {
-  "ai": 3,
-  "games": 40,
+  "ai": 4,
+  "games": 39,
   "n": {
-   "strand": 4.22,
-   "walked": 0.47,
-   "left": 0.03,
-   "shuffle": 0.38,
-   "mine": 0.63,
-   "skipped": 1.82,
-   "fort": 0.07
+   "shuffle": 0.59,
+   "walked": 0.56,
+   "strand": 3.03,
+   "escort": 0.97,
+   "mine": 0.74,
+   "skipped": 1.85,
+   "fort": 0.03,
+   "feeding": 0.03
   },
   "losses": {
-   "the player’s question, equal strength": 2.98,
-   "its question hit a mine or torpedo": 3.63,
-   "the player’s question": 13.18,
-   "its own bomb": 0.72,
-   "its question, too weak": 8.25,
-   "the player asked its mine or torpedo": 3.55,
-   "the player’s bomb": 4.65,
-   "its question, equal strength": 2.8,
-   "the player’s torpedo": 0.53
+   "the player’s bomb": 3.87,
+   "its question, equal strength": 2.82,
+   "its own bomb": 0.9,
+   "its question, too weak": 8.03,
+   "the player’s torpedo": 0.38,
+   "the player’s question": 9.9,
+   "the player’s question, equal strength": 2.54,
+   "the player asked its mine or torpedo": 3.28,
+   "its question hit a mine or torpedo": 3.69
   }
  }
 }

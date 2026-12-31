@@ -9,9 +9,9 @@
     worlds: 48, replies: 12, wide: 40, noise: .1, askNoise: 0, forget: 0,     // effort and mistakes
     // strategy weights, found by playing thousands of games against earlier versions and against src/partner.js
     pull: 1.94, danger: 2.01, min: -0.443, tempo: 1.837, info: 1.586, know: 0.297, stale: 0.011, kin: 0.05, kv: 0.555, g2: 0.399, g3: 1.106, soft: 2,
-    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46      // solo, join, gather: working in groups, see `field` and `mates`
+    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch()
   };
-  const VERSION = 3;                                     // raise by one whenever the computer's play changes: reports are kept per version
+  const VERSION = 4;                                     // raise by one whenever the computer's play changes: reports are kept per version
   const LEVELS = {
     easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0 },
     mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4 },
@@ -75,7 +75,7 @@
   }
 
   /* ---------- what each hidden enemy piece might be ---------- */
-  function beliefs(v, forget, stale = 0, model = null) {
+  function beliefs(v, forget, stale = 0, model = null, hints = null) {
     const lazy = Math.exp(-stale * (v.n || 0));          // ships that never move become less and less likely
     const foe = 1 - v.me, pool = { ...COUNTS }, B = {}, un = [];
     for (const p of v.pieces) if (p.o === foe) {
@@ -97,6 +97,7 @@
         if (p.beat) w *= isShip(t) ? (strength(t, 3) < p.beat ? 0 : strength(t, 1) <= p.beat ? .3 : 1) : 0;
         r[t] = w;
       }
+      const h = hints && hints[p.id]; if (h) for (const t in h) r[t] *= h[t];      // see watch()
       return r;
     });
     for (let k = 0; k < 6; k++) {
@@ -128,10 +129,33 @@
     const styles = model && model.ai === VERSION && model.styles && model.styles.length ? model.styles : STYLES;
     const L = typeof level !== 'string' ? { ...BASE, ...level } : level !== 'hard' ? LEVELS[level] : { ...BASE, ...styles[Math.floor(rnd() * styles.length)], loose: .25 }, trail = [], forget = new Set(), judged = new Set();
 
+    /* Mines travel with minesweepers and torpedoes with torpedo boats, and they can only move beside them. So:
+       a hidden piece beside such a boat is suspect, also after the boat has been sunk, and
+       a hidden piece that moved with nothing beside it that could be its boat is neither a mine nor a torpedo. */
+    const seenAt = {}, widow = {}, loner = new Set(), trips = {}, mate = {};    // trips: how often two pieces moved and stayed side by side
+    function watch(v) {
+      const foe = 1 - v.me, ring = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) === 1, LOAD = { MS: 'M', TB: 'T' };
+      const them = v.pieces.filter(p => p.o === foe), was = p => seenAt[p.id] || p, boat = q => !q.t || q.t === 'MS' || q.t === 'TB', hints = {};
+      for (const p of them) if (p.alive && !p.t && seenAt[p.id] && !loner.has(p.id)) {
+        const a = was(p); if (a.x === p.x && a.y === p.y) continue;
+        if (!them.some(q => q.id !== p.id && boat(q) && [was(q), q].some(c => ring(c, a)) && [was(q), q].some(c => ring(c, p)))) loner.add(p.id);
+      }
+      const live = them.filter(p => p.alive && seenAt[p.id]), moved = p => was(p).x !== p.x || was(p).y !== p.y;
+      for (const p of live) if (moved(p)) for (const q of live) if (q !== p && ring(was(p), was(q)) && ring(p, q)) for (const k of [p.id + ' ' + q.id, q.id + ' ' + p.id]) trips[k] = (trips[k] || 0) + 1;
+      const paired = (p, q) => (trips[p.id + ' ' + q.id] || 0) > 2 && p.moved && q.moved;
+      for (const q of them) if (!q.alive && LOAD[q.t] && seenAt[q.id] && seenAt[q.id].alive) for (const p of them) if (p.alive && !p.t && (ring(was(p), was(q)) || ring(p, q))) { (widow[p.id] ??= new Set()).add(LOAD[q.t]); if (paired(p, q)) mate[p.id] = LOAD[q.t]; }
+      for (const p of them) if (p.alive && !p.t) {
+        const load = new Set(widow[p.id]); for (const q of them) if (q.alive && LOAD[q.t] && ring(p, q)) { load.add(LOAD[q.t]); if (paired(p, q)) mate[p.id] = LOAD[q.t]; }
+        if (loner.has(p.id)) hints[p.id] = { M: 0, T: 0 }; else if (load.size) hints[p.id] = Object.fromEntries([...load].map(t => [t, L.buddy * (mate[p.id] === t ? L.escort : 1)]));   // travelled with its boat: the most suspicious of all
+      }
+      for (const p of them) seenAt[p.id] = { x: p.x, y: p.y, alive: p.alive };
+      return hints;
+    }
+
     function choose(v) {
-      const me = v.me, foe = 1 - me, s = { pieces: v.pieces };
+      const me = v.me, foe = 1 - me, s = { pieces: v.pieces }, hints = watch(v);
       for (const p of v.pieces) if (p.o === foe && p.known && p.alive && !judged.has(p.id)) { judged.add(p.id); if (rnd() < L.forget) forget.add(p.id); }
-      const B = beliefs(v, forget, L.stale, model);
+      const B = beliefs(v, forget, L.stale, model, hints);
       const mine = E.side(s, me), foes = E.side(s, foe);
       /* what the enemy can tell about our pieces */
       const mirror = beliefs({ me: foe, n: v.n, pieces: v.pieces.map(p => p.o === me && p.alive && !p.known ? { ...p, t: null } : p) }, new Set());
