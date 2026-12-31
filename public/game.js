@@ -11,7 +11,7 @@
     BB: 'Beats every single ship except a submarine.', CR: 'Beats single destroyers and everything below.', DD: 'Beats single frigates and everything below.',
     FR: 'Beats torpedo boats, minesweepers and submarines.', TB: 'Can move two squares. Escorts and launches torpedoes.', MS: 'Clears mines safely and escorts your own.',
     SB: 'Can move two squares. The weakest ship, but it beats a battleship.', F: 'Never moves. Lose both and you lose the game.',
-    A: 'Destroys everything in a 5×5 square, including your own pieces.', T: 'Moves only around a torpedo boat, within the 8 squares that surround it. To fire it, a side must touch the boat.', M: 'Moves only around a minesweeper, within the 8 squares that surround it.'
+    A: 'Destroys everything in a 5×5 square, including your own pieces. It also goes off if a torpedo or the other bomb hits it.', T: 'Moves only around a torpedo boat, within the 8 squares that surround it. To fire it, a side must touch the boat.', M: 'Moves only around a minesweeper, within the 8 squares that surround it.'
   };
   const TYPES = Object.keys(NAME), num = ['', 'one', 'two', 'three'], cap = s => s[0].toUpperCase() + s.slice(1);
   const say = (t, n) => E.isShip(t) ? num[n] + ' ' + NAME[t][n > 1 ? 1 : 0] : (/^a/.test(NAME[t][0]) ? 'an ' : 'a ') + NAME[t][0];
@@ -21,7 +21,7 @@
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
 
   class LocalMatch {
-    constructor(state, level, onEvents, rec) { this.s = state; this.level = level; this.on = onEvents; this.ai = AI.create(level, Math.random, model); this.off = false; this.rec = rec || null; }
+    constructor(state, level, onEvents, rec) { this.s = state; this.level = level; this.on = onEvents; this.ai = AI.create(level, Math.random, model); this.off = false; this.rec = rec || null; E.upgrade(state, this.rec); }
     apply(a) { const ev = E.apply(this.s, a); if (this.rec) { this.rec.acts.push(a); if (this.s.winner !== null) this.keep(); } return ev; }
     keep() {                                                       // send the finished game to the server, once; games given up are not kept
       const r = this.rec; if (!r || !server || r.sent || r.resumed || this.s.winner === null || r.acts.length < 40) return; r.sent = true; r.winner = this.s.winner;
@@ -212,7 +212,7 @@
       if (e.r === 'lose') return note(mine ? `“${cap(a)}.” Too strong: you lost ${say(e.by.t, e.by.n)}.` : `Your ${a} held. The enemy lost ${say(e.by.t, e.by.n)}.`, who);
       if (e.r === 'mine') return note(mine ? `A ${NAME[e.t][0]}! It exploded and you lost ${say(e.by.t, 1)}.` : `Your ${NAME[e.t][0]} exploded and destroyed an enemy ${NAME[e.by.t][0]}.`, who);
     }
-    if (e.e === 'boom') return note(`${e.o === ME ? 'Your' : 'The enemy’s'} atomic bomb exploded. ${dead(e.dead)}`, e.o === ME ? '' : 'foe');
+    if (e.e === 'boom') return note(`${e.chain ? 'That set off ' + (e.o === ME ? 'your' : 'the enemy’s') + ' atomic bomb too' : (e.o === ME ? 'Your' : 'The enemy’s') + ' atomic bomb exploded'}. ${dead(e.dead)}`, e.o === ME ? '' : 'foe');
     if (e.e === 'fire') return note(mine ? 'You fired a torpedo.' : 'The enemy fired a torpedo.', who);
     if (e.e === 'torphit') return note(`${mine ? 'Your' : 'The enemy’s'} torpedo hit ${e.dead[0].o === ME ? 'your' : 'an enemy'} ${NAME[e.dead[0].t][0]}.`, who);
     if (e.e === 'torpgone') return note(`${mine ? 'Your' : 'The enemy’s'} torpedo left the board.`, who);

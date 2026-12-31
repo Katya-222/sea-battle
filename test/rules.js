@@ -52,6 +52,15 @@ const file=JSON.parse(JSON.stringify(rec));for(const [i,j] of seen.filter((_,i)=
 const cut={...file,acts:file.acts.slice(0,300)},f=E.rebuild(E.flipRecord(cut)).state;as.deepEqual(E.view(f,0),E.flipView(E.view(E.rebuild(cut).state,1)));
 // switch between friend and computer and keep playing, then rebuild that too
 const c={...cut,winner:null,acts:[...cut.acts,{k:'mode',polite:kind==='cpu'}]},g=E.rebuild(c).state;for(let q=0;q<150&&g.winner===null;q++){const o=E.actor(g),a=ai[o].choose(E.view(g,o));E.apply(g,a);c.acts.push(a)}as.equal(JSON.stringify(E.rebuild(c).state),JSON.stringify(g))}
+// a bomb goes off when the other bomb's blast reaches it, or when a torpedo hits it (also your own)
+const B2=(l,x={})=>Object.assign(mk([...F,...l]),{rules:2},x);
+s=B2([[0,'A',5,6],[1,'A',7,6],[0,'DD',9,6],[1,'DD',10,6]]);let bv=E.apply(s,{k:'bomb',id:6});as.equal(bv.filter(e=>e.e==='boom').length,2);as(!s.pieces[6].alive&&!s.pieces[7].alive&&!s.pieces[8].alive&&s.pieces[9].alive&&bv[1].chain&&bv[1].o===1);
+s=B2([[0,'A',5,6],[1,'A',8,6],[0,'DD',9,6]]);bv=E.apply(s,{k:'bomb',id:6});as(bv.length===1&&s.pieces[7].alive);
+for(const owner of [0,1]){s=B2([[0,'T',5,8],[0,'TB',5,9],[owner,'A',5,5],[0,'DD',7,5],[1,'DD',4,4],[1,'FR',5,2]]);bv=E.apply(s,{k:'fire',id:6,dir:0});as(bv.some(e=>e.e==='torphit')&&bv.some(e=>e.e==='boom'&&e.o===owner));as(!s.pieces[8].alive&&!s.pieces[9].alive&&!s.pieces[10].alive&&s.pieces[11].alive&&s.pieces[7].alive)}
+s=B2([[0,'A',12,1],[1,'A',2,1],[0,'T',2,3],[0,'TB',2,4]]);s.pieces[2].alive=true;bv=E.apply(s,{k:'fire',id:8,dir:0});as(!s.pieces[2].alive&&s.pieces[3].alive);   // the chain can take a fort
+// games recorded before this rule still replay the old way, and a running one is brought up to date
+s=B2([[0,'A',5,6],[1,'A',7,6],[0,'DD',9,6]],{rules:1});E.apply(s,{k:'bomb',id:6});as(s.pieces[8].alive);
+{const o=E.newGame(A.arrange(0),A.arrange(1),0);o.rules=undefined;delete o.rules;const r=E.record(o,'cpu',{});as.equal(r.rules,1);const ai=[A.create('mid'),A.create('mid')];const go=n=>{for(let i=0;i<n&&o.winner===null;i++){const q=E.actor(o),a=ai[q].choose(E.view(o,q));E.apply(o,a);r.acts.push(a)}};go(60);E.upgrade(o,r);as.equal(o.rules,2);go(400);const b=E.rebuild(JSON.parse(JSON.stringify(r))).state;as.equal(JSON.stringify(b.pieces),JSON.stringify(o.pieces));as.equal(b.rules,2);as.equal(E.upgrade(o,r).rules,2)}
 // the computer never asks a group it has already seen to be too strong, on any level, but still takes one it can beat
 for(const level of ['easy','mid','hard'])for(const [n,ask] of [[3,false],[2,true]]){const L=[...F.slice(0,4),[0,'TB',3,4],[1,'SB',2,4],[1,'SB',2,3],[1,'SB',3,3]].slice(0,5+n);
 for(let i=0;i<60;i++){s=mk(L);s.phase='ask';s.pieces.slice(5).forEach(p=>{p.known=p.moved=true});const a=A.create(level).choose(E.view(s,0));if(!ask)as.equal(a.k,'end',level);else if(level==='hard')as.equal(a.k,'ask')}}

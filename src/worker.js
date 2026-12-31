@@ -113,7 +113,7 @@ export class Archive extends DurableObject {
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room') || null; if (this.r && !this.r.seen) this.r.seen = [Date.now(), Date.now()]; });
+    ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room') || null; if (this.r && !this.r.seen) this.r.seen = [Date.now(), Date.now()]; if (this.r) E.upgrade(this.r.state, this.r.rec); });
   }
   archive() { return this.env.ARCHIVE.get(this.env.ARCHIVE.idFromName('main')); }
   async open(code) {
@@ -123,7 +123,7 @@ export class Room extends DurableObject {
   /* ---- copies made from saved files (called by Vault) ---- */
   async openCopy(code, tokens, state, rec) {
     if (!await this.open(code)) return false;
-    Object.assign(this.r, { tokens, state, rec }); await this.save(); return true;
+    Object.assign(this.r, { tokens, state: E.upgrade(state, rec), rec }); await this.save(); return true;
   }
   peek() { const r = this.r; return r ? { live: this.live(), tokens: r.tokens, ok: r.copyOk || [false, false] } : null; }
   async askCopy(seat) { const r = this.r; if (!r) return; r.copyAsk = seat; await this.save(); this.tell(1 - seat, this.lobby(1 - seat)); }

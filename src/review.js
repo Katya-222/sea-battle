@@ -83,7 +83,7 @@ function review(rec, me = 1) {
       else if (e.e === 'boom') {
         for (const d of ours) if (d.t !== 'A') lose(e.o === me ? 'its own bomb' : 'the player’s bomb', d);
         const sum = l => l.reduce((n, d) => n + V[d.t], 0);
-        if (e.o === me && !e.asked && sum(ours) > sum(theirs)) add('bomb', s, [e.x, e.y], null, [Math.round(sum(ours)), Math.round(sum(theirs))], before && before.board);
+        if (e.o === me && !e.asked && !e.chain && sum(ours) > sum(theirs)) add('bomb', s, [e.x, e.y], null, [Math.round(sum(ours)), Math.round(sum(theirs))], before && before.board);
       }
     }
     if (a.k === 'ask' && s.phase === 'answer') q0 = before; else if (a.k === 'answer') q0 = null;

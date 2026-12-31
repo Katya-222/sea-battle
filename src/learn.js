@@ -51,7 +51,7 @@ const tables = st => ({
 /* ---------- one practice game: score of `me` against `foe`, and how many decisions it took ---------- */
 function battle(me, foe, model, start, seat) {
   let s;
-  if (start?.state) s = structuredClone(start.state);
+  if (start?.state) { s = structuredClone(start.state); s.rules = 2; }
   else {
     const sets = [A.arrange(0, Math.random, [], 1), A.arrange(1, Math.random, [], 1)];
     if (start?.setup) sets[1 - seat] = start.setup.map(([t, x, y]) => seat ? { t, x: E.W - 1 - x, y: E.H - 1 - y } : { t, x, y });   // a person's fleet, for the opponent

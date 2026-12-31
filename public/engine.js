@@ -7,6 +7,7 @@
   const COUNTS = { BB: 2, CR: 6, DD: 6, FR: 6, TB: 6, MS: 6, SB: 6, F: 2, A: 1, T: 4, M: 6 };
   const RANK = { BB: 6, CR: 5, DD: 4, FR: 3, TB: 2, MS: 1, SB: 0 };   // ships only
   const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  const RULES = 2;                                                  // 2: a bomb also goes off when a torpedo or the other bomb hits it
   const isShip = t => t in RANK;
   /* Each rank is worth 1.6 of the one below. That single number gives every group rule on the page:
      2 beat 1 a rank higher, 3 beat 1 two ranks higher, 2 beat 3 a rank lower. */
@@ -46,7 +47,7 @@
     for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
     return {                                                        // ids are shuffled so they give nothing away
       pieces: all.map((p, id) => ({ id, o: p.o, t: p.t, x: p.x, y: p.y, alive: true, moved: false, far: false, known: false, fly: null, beat: 0 })),
-      turn: first, phase: 'move', q: null, winner: null, why: null, quiet: 0, n: 1
+      turn: first, phase: 'move', q: null, winner: null, why: null, quiet: 0, n: 1, rules: RULES
     };
   }
 
@@ -103,9 +104,10 @@
     const me = s.turn, ev = [];
     const own = id => { const p = s.pieces[id]; if (!p || !p.alive || p.o !== me) throw new Error('not your piece'); return p; };
     const kill = p => { p.alive = false; p.known = true; s.quiet = 0; return { id: p.id, o: p.o, t: p.t, x: p.x, y: p.y }; };
-    const blast = (c, asked) => {
+    const blast = (c, asked, chain) => {
       const dead = s.pieces.filter(q => q.alive && Math.abs(q.x - c.x) < 3 && Math.abs(q.y - c.y) < 3).map(kill);
-      ev.push({ e: 'boom', o: c.o, x: c.x, y: c.y, asked, dead });
+      ev.push({ e: 'boom', o: c.o, x: c.x, y: c.y, asked, dead, ...(chain ? { chain } : {}) });
+      if (s.rules >= 2) for (const d of dead) if (d.t === 'A' && d.id !== c.id) blast(d, false, true);   // a bomb caught in the blast goes off too
     };
     const run = p => {
       const from = { x: p.x, y: p.y }, [dx, dy] = DIRS[p.fly - 1];
@@ -113,7 +115,7 @@
         const x = p.x + dx, y = p.y + dy;
         if (!inside(x, y)) { kill(p); ev.push({ e: 'torpgone', id: p.id, o: p.o, from, x: p.x, y: p.y }); return; }
         const hit = s.pieces.find(q => q.alive && q.x === x && q.y === y);
-        if (hit) { const h = kill(hit); kill(p); ev.push({ e: 'torphit', id: p.id, o: p.o, from, x, y, dead: [h] }); return; }
+        if (hit) { const h = kill(hit); kill(p); ev.push({ e: 'torphit', id: p.id, o: p.o, from, x, y, dead: [h] }); if (h.t === 'A' && s.rules >= 2) blast(h, false, true); return; }
         p.x = x; p.y = y;
       }
       ev.push({ e: 'torprun', id: p.id, o: p.o, from, x: p.x, y: p.y });
@@ -210,16 +212,22 @@
   const stuck = s => !s.pieces.some(p => p.alive && (isShip(p.t) || p.t === 'A' || p.fly));
 
   /* ---------- game records: the starting pieces and every action, enough to replay the game exactly ---------- */
-  const record = (s, kind, extra) => ({ v: 1, kind, ...extra, first: s.turn, init: s.pieces.map(p => [p.o, p.t, p.x, p.y]), acts: [], winner: null });
+  const record = (s, kind, extra) => ({ v: 1, rules: s.rules || 1, kind, ...extra, first: s.turn, init: s.pieces.map(p => [p.o, p.t, p.x, p.y]), acts: [], winner: null });
   function origin(rec) {                                            // the first position of a recorded game
     if (!rec || rec.v !== 1 || !Array.isArray(rec.init) || !Array.isArray(rec.acts) || rec.acts.length > 20000 || rec.init.length !== 102) throw new Error('bad record');
     const list = rec.init.map(([o, t, x, y]) => ({ o, t, x, y })), of = o => list.filter(p => p.o === o);
     const s = newGame(of(0), of(1), rec.first === 1 ? 1 : 0);
-    s.pieces.forEach((p, id) => Object.assign(p, list[id])); if (rec.kind === 'pvp') s.polite = true;
+    s.pieces.forEach((p, id) => Object.assign(p, list[id])); s.rules = rec.rules || 1; if (rec.kind === 'pvp') s.polite = true;
     return s;
   }
-  /* 'mode' is written into a record when a game moves between a friend and the computer, which changes who must answer. */
-  const redo = (s, a) => { if (a.k === 'mode') { s.polite = !!a.polite; return []; } s.old = true; try { return apply(s, a); } finally { delete s.old; } };
+  /* Bring a game that was started under older rules up to date, and note it in its record so that it still replays. */
+  function upgrade(s, rec) {
+    if (!s || s.winner !== null || (s.rules || 1) >= RULES) return s;
+    s.rules = RULES; if (rec) { s.polite = !!s.polite; rec.acts.push({ k: 'mode', polite: s.polite, rules: RULES }); }
+    return s;
+  }
+  /* 'mode' is written into a record when a game moves between a friend and the computer, which changes who must answer, or gets newer rules. */
+  const redo = (s, a) => { if (a.k === 'mode') { s.polite = !!a.polite; if (a.rules) s.rules = a.rules; return []; } s.old = true; try { return apply(s, a); } finally { delete s.old; } };
   /* s.old: until 31 December 2026 a mine or torpedo could also rejoin a boat from outside. Games recorded then must still replay. */
   function replay(rec, each, after) {
     const s = origin(rec);
@@ -239,6 +247,6 @@
   }
   const flipRecord = r => ({ ...r, first: 1 - r.first, winner: other(r.winner), init: r.init.map(([o, t, x, y]) => [1 - o, t, W - 1 - x, H - 1 - y]), acts: r.acts.map(flipAction) });
 
-  const api = { W, H, ZONE, COUNTS, TYPES: Object.keys(COUNTS), RANK, DIRS, isShip, strength, compare, inside, near, homeRows, grid, checkSetup, newGame, side, movesFor, fireDirs, defGroup, actor, askOptions, targets, apply, view, viewEvents, flipView, flipEvents, flipAction, stuck, record, replay, rebuild, flipRecord };
+  const api = { W, H, ZONE, COUNTS, TYPES: Object.keys(COUNTS), RANK, DIRS, isShip, strength, compare, inside, near, homeRows, grid, checkSetup, newGame, side, movesFor, fireDirs, defGroup, actor, askOptions, targets, apply, view, viewEvents, flipView, flipEvents, flipAction, stuck, upgrade, record, replay, rebuild, flipRecord };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
