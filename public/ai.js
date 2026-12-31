@@ -12,8 +12,8 @@
     rest: .68, guard: 5.84, fort: 15.4, home: .72, idle: 1.3, shot: .93, shy: .3, via: .89, eager: 1.09, lone: 0
   };
   const LEVELS = {
-    easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, forget: .8, guard: 0 },
-    mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4, forget: .4 },
+    easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0 },
+    mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4 },
     hard: { ...BASE }
   };
 
@@ -163,6 +163,7 @@
         }
         worlds.push(ty);
       }
+      const seen = new Int8Array(v.pieces.length).fill(99); for (const [id, t] of known) seen[id] = t;     // enemy pieces we have identified
       const E1 = {}; for (const p of foes) { let e = 0; for (const t in B[p.id]) e += B[p.id][t] * val(IDX[t], foe); E1[p.id] = e; }
 
       /* size of the group around cell c for type t; typeAt gives the type of a piece id for that side */
@@ -171,7 +172,7 @@
         buf[0] = c; let n = 1;
         for (let i = 0; i < n && n < 3; i++) for (const k of NB[buf[i]]) {
           const id = grid[k]; if (id < 0 || k === skip || n > 2 || isFoe[id] !== foeSide || (foeSide ? ty[id] : type[id]) !== t) continue;
-          if (k !== buf[0] && k !== buf[1]) buf[n++] = k;
+          if (k !== buf[0] && (n < 2 || k !== buf[1])) buf[n++] = k;   // buf[1] is left over from the last call until n is 2
         }
         return n;
       }
@@ -186,6 +187,10 @@
       function askEV(t, n, u) {
         const key = (u * 8 + t) * 4 + n; let r = evc.get(key); if (r !== undefined) return r;
         r = 0;
+        /* A piece we have already identified: there is nothing left to learn from it, its owner will use the whole group again,
+           and if the ships we have seen are enough to beat us, asking is simply throwing a ship away. */
+        const face = seen[u], sure = face < SHIPS ? group(pos[u], face, true, seen, -1) : 0;
+        if (sure && cmp(t, n, face, sure) < 0) { evc.set(key, -99); return -99; }
         for (const ty of worlds) {
           const k = ty[u];
           if (k === M || k === T) r += t === MS ? VAL[k] + L.tempo : VAL[k] - VAL[t];
@@ -193,8 +198,8 @@
           else if (k === F) r += fortVal[foe] + L.tempo;
           else {
             const m = group(pos[u], k, true, ty, -1); let lo = 1e9, sum = 0;
-            for (let i = 1; i <= m; i++) { const q = cmp(t, n, k, i), x = q > 0 ? VAL[k] * i + L.tempo : q === 0 ? VAL[k] * i - VAL[t] * n : -VAL[t] + L.info + L.know * VAL[k] * i; sum += x; if (x < lo) lo = x; }
-            r += .6 * lo + .4 * sum / m;                 // they answer well more often than not
+            for (let i = 1; i <= m; i++) { const q = cmp(t, n, k, i), x = q > 0 ? VAL[k] * i + L.tempo : q === 0 ? VAL[k] * i - VAL[t] * n : -VAL[t] + (sure ? 0 : L.info) + L.know * VAL[k] * Math.max(0, i - sure); sum += x; if (x < lo) lo = x; }
+            r += sure ? lo : .6 * lo + .4 * sum / m;     // they answer well more often than not
           }
         }
         r = r / worlds.length - (n < 2 && worlds[0][u] >= 0 && !v.pieces[u].t ? L.lone : 0); evc.set(key, r); return r;

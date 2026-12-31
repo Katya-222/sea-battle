@@ -52,4 +52,7 @@ const file=JSON.parse(JSON.stringify(rec));for(const [i,j] of seen.filter((_,i)=
 const cut={...file,acts:file.acts.slice(0,300)},f=E.rebuild(E.flipRecord(cut)).state;as.deepEqual(E.view(f,0),E.flipView(E.view(E.rebuild(cut).state,1)));
 // switch between friend and computer and keep playing, then rebuild that too
 const c={...cut,winner:null,acts:[...cut.acts,{k:'mode',polite:kind==='cpu'}]},g=E.rebuild(c).state;for(let q=0;q<150&&g.winner===null;q++){const o=E.actor(g),a=ai[o].choose(E.view(g,o));E.apply(g,a);c.acts.push(a)}as.equal(JSON.stringify(E.rebuild(c).state),JSON.stringify(g))}
+// the computer never asks a group it has already seen to be too strong, on any level, but still takes one it can beat
+for(const level of ['easy','mid','hard'])for(const [n,ask] of [[3,false],[2,true]]){const L=[...F.slice(0,4),[0,'TB',3,4],[1,'SB',2,4],[1,'SB',2,3],[1,'SB',3,3]].slice(0,5+n);
+for(let i=0;i<60;i++){s=mk(L);s.phase='ask';s.pieces.slice(5).forEach(p=>{p.known=p.moved=true});const a=A.create(level).choose(E.view(s,0));if(!ask)as.equal(a.k,'end',level);else if(level==='hard')as.equal(a.k,'ask')}}
 console.log('rules, flipped view, replay and saved games ok');
