@@ -9,9 +9,9 @@
     worlds: 48, replies: 12, wide: 40, noise: .1, askNoise: 0, forget: 0,     // effort and mistakes
     // strategy weights, found by playing thousands of games against earlier versions and against src/partner.js
     pull: 1.94, danger: 2.01, min: -0.443, tempo: 1.837, info: 1.586, know: 0.297, stale: 0.011, kin: 0.05, kv: 0.555, g2: 0.399, g3: 1.106, soft: 2,
-    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20, keep: 7, spent: 1.2      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch(); keep, spent: submarines, see `worth`
+    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20, keep: 7, spent: 1.2, bold: .85, patient: 70, nerve: .5      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch(); keep, spent: submarines, see `worth`; bold, patient, nerve: see danger() and `calm`
   };
-  const VERSION = 5;                                     // raise by one whenever the computer's play changes: reports are kept per version
+  const VERSION = 6;                                     // raise by one whenever the computer's play changes: reports are kept per version
   const LEVELS = {
     easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0 },
     mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4 },
@@ -21,7 +21,7 @@
   /* Different ways to play well. One is drawn for each game, so two games rarely feel the same. */
   const STYLES = [
     {},
-    { pull: 3.689, danger: 2.368, min: -0.172, tempo: 1.39, info: 2.058, know: 0.255, kin: 0.126, kv: 0.42, g2: 0.44, g3: 0.863, rest: 0.656, guard: 5.84, fort: 10, home: 0.72, idle: 1.3, shot: 0.93, shy: 0.997, via: 0.89, eager: 1.09, lone: -0.377, solo: 1, join: 0, gather: 3 },
+    { pull: 3.689, danger: 3.3, min: -0.172, tempo: 1.39, info: 2.058, know: 0.255, kin: 0.126, kv: 0.42, g2: 0.44, g3: 0.863, rest: 0.656, guard: 5.84, fort: 10, home: 0.72, idle: 1.3, shot: 0.93, shy: .2, via: 0.89, eager: 1.09, lone: -0.377, solo: 1, join: 0, gather: 3 },
     { pull: 2.629, danger: 2.23, min: -0.072, tempo: 2.604, info: 1.56, know: 0.318, stale: 0.012, kin: 0.361, kv: 0.422, g2: 0.44, g3: 1.074, soft: 1.395, rest: 0.675, guard: 5.524, fort: 22.004, shot: 1.355, shy: 0.855, via: 0.783, eager: 0.49, lone: -1, solo: 0.248, join: 0.403, gather: 2.594 }
   ];
   /* What training on saved games may replace: { version, ai, styles, place, moved }. Styles only count for the version they were trained for. */
@@ -303,10 +303,10 @@
               const u = grid[c];
               if (u >= 0) {
                 if (!isFoe[u]) continue; const t = ty[u]; if (t >= SHIPS) continue;
-                const n = group(c, t, true, ty, -1), x = tempt(t, n, id) * lossTo(t, n, id, m); if (x > worst) worst = x;
+                const n = group(c, t, true, ty, -1), l = lossTo(t, n, id, m), x = (l > 0 && seen[u] < SHIPS ? Math.max(L.bold, tempt(t, n, id)) : tempt(t, n, id)) * l; if (x > worst) worst = x;
               } else for (const d of NB[c]) {
                 const q = grid[d]; if (q < 0 || !isFoe[q]) continue; const t = ty[q]; if (t >= SHIPS) continue;
-                const n = group(c, t, true, ty, d), x = L.via * tempt(t, n, id) * lossTo(t, n, id, m); if (x > worst) worst = x;
+                const n = group(c, t, true, ty, d), l = lossTo(t, n, id, m), x = L.via * (l > 0 && seen[q] < SHIPS ? Math.max(L.bold, tempt(t, n, id)) : tempt(t, n, id)) * l; if (x > worst) worst = x;
               }
             }
             if (worst === -99) continue;
@@ -350,7 +350,7 @@
         return (best + second) * L.gather * L.join * (L.kv + VAL[t] / 6);
       };
       /* the longer nothing is lost, the bolder it gets, so games don't stall */
-      const calm = v.quiet > 30 ? Math.max(.08, 1 - (v.quiet - 30) / 60) : 1, care = L.danger * calm, pull = L.pull / Math.max(.3, calm);
+      const calm = v.quiet > L.patient ? Math.max(.08, 1 - (v.quiet - L.patient) / 60) : 1, care = L.danger * Math.max(L.nerve, calm), pull = L.pull / Math.max(.3, calm);
       const base = care ? danger() : 0;
       let best = { sc: (now ? Math.max(0, now.ev) : 0) - L.idle / calm, a: now && now.ev > L.min ? askAct(now) : { k: 'end' } };
       const close = [best], consider = (sc, a) => { sc += (rnd() - .5) * L.noise; if (L.loose) close.push({ sc, a }); if (sc > best.sc) best = { sc, a }; };
