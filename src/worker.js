@@ -79,7 +79,6 @@ export class Archive extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, at INTEGER, info TEXT, room TEXT)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS seats (device TEXT, code TEXT, seat INTEGER, PRIMARY KEY (device, code))');
     this.sql.exec('CREATE TABLE IF NOT EXISTS models (version INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, model TEXT)');
-    this.sql.exec("DELETE FROM games WHERE id IN (1, 2) AND json_extract(game,'$.winner') IS NULL");   // two abandoned test games
   }
   add(kind, game) {
     const today = this.sql.exec('SELECT COUNT(*) AS n FROM games WHERE at > ?', Date.now() - 864e5).one().n;
