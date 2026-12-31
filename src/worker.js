@@ -62,7 +62,7 @@ export default {
     if (path.startsWith('/api/review') && req.method === 'GET') {   // finished games and the computer's habits
       if (!await mayReview(req)) return json({ error: 'not allowed' }, 403);
       const trainer = env.TRAINER.get(env.TRAINER.idFromName('main')), id = path.match(/^\/api\/review\/(\d{1,9})$/);
-      if (path === '/api/review') return json({ ...await trainer.report(), games: await archive().finished() });
+      if (path === '/api/review') return json({ ...await trainer.report(), games: await archive().finished(), unfinished: await archive().unfinished() });
       const text = id && await archive().finishedGame(+id[1]); if (!text) return json({ error: 'not found' }, 404);
       const rec = JSON.parse(text); let found = []; if (rec.kind === 'cpu') try { found = R.review(rec).found.map(({ board, ...f }) => f); } catch { }
       return json({ rec, found, checks: R.CHECKS });
@@ -79,6 +79,7 @@ export class Archive extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, at INTEGER, info TEXT, room TEXT)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS seats (device TEXT, code TEXT, seat INTEGER, PRIMARY KEY (device, code))');
     this.sql.exec('CREATE TABLE IF NOT EXISTS models (version INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, model TEXT)');
+    this.sql.exec("DELETE FROM games WHERE id IN (1, 2) AND json_extract(game,'$.winner') IS NULL");   // two abandoned test games
   }
   add(kind, game) {
     const today = this.sql.exec('SELECT COUNT(*) AS n FROM games WHERE at > ?', Date.now() - 864e5).one().n;
@@ -89,6 +90,7 @@ export class Archive extends DurableObject {
   finished() {                                             // the latest finished games, without the moves
     return this.sql.exec("SELECT id, kind, at, json_extract(game,'$.level') AS level, json_extract(game,'$.ai') AS ai, json_extract(game,'$.winner') AS winner, json_array_length(game,'$.acts') AS acts FROM games WHERE json_extract(game,'$.winner') IS NOT NULL ORDER BY id DESC LIMIT 300").toArray();
   }
+  unfinished() { return this.sql.exec("SELECT id, kind, at FROM games WHERE json_extract(game,'$.winner') IS NULL").toArray(); }
   finishedGame(id) { return this.sql.exec("SELECT game FROM games WHERE id = ? AND json_extract(game,'$.winner') IS NOT NULL", id).toArray()[0]?.game || null; }
   model() { const r = this.sql.exec('SELECT model FROM models ORDER BY version DESC LIMIT 1').toArray()[0]; return r ? JSON.parse(r.model) : null; }
   /* friend rooms: a second copy, and who sits where */

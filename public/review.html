@@ -34,7 +34,7 @@ function overview(d){
       shots.forEach(q=>row.append(board(q.board,q.at,q.from),el('p','','Turn '+q.n+'. Red is the computer, white the player. Pale pieces were still hidden. Solid yellow: where it happened. Dashed: where it came from.')));body.append(row)});
     body.append(el('h2','','How the computer lost pieces'));const t=el('table','num'),by={};for(const q in b.losses){const h=q.split('|')[0];by[h]=(by[h]||0)+b.losses[q]}
     const tr=(head,...c)=>{const r=el('tr');c.forEach(x=>r.append(el(head?'th':'td','',x)));return r};t.append(tr(1,'Cause','Per game','Playing itself'));Object.keys(by).sort((a,c)=>by[c]-by[a]).forEach(h=>t.append(tr(0,h[0].toUpperCase()+h.slice(1),r1(by[h]/b.games),own?r1(own.losses[h]||0):'')));body.append(t)};pick.onchange=show;show()}
-  out.append(el('h2','','Finished games'));if(!d.games.length)return out.append(el('p','','None yet.'));
+  out.append(el('h2','','Finished games'));if(d.unfinished&&d.unfinished.length)out.append(el('p','','Also stored but not used: '+d.unfinished.length+' unfinished ('+d.unfinished.map(g=>g.id).join(', ')+').'));if(!d.games.length)return out.append(el('p','','None yet.'));
   const t=el('table'),hd=el('tr');['Game','Finished','Played','Result','Steps'].forEach(x=>hd.append(el('th','',x)));t.append(hd);
   d.games.forEach(g=>{const r=el('tr'),a=el('td');a.append(link('Game '+g.id,key+'/'+g.id));r.append(a,el('td','',new Date(g.at).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})),el('td','',g.kind==='cpu'?(LV[g.level]||'Computer')+(g.ai?', version '+g.ai:', version 1'):'Two friends'),el('td','',winner(g.kind,g.winner)),el('td','',g.acts));t.append(r)});out.append(t)}
 
