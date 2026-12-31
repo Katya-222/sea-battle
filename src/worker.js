@@ -8,11 +8,17 @@
 import { DurableObject } from 'cloudflare:workers';
 import E from '../public/engine.js';
 import L from './learn.js';
+import R from './review.js';
+import SELF from './baseline.json';
 
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';               // no I, L or O: easy to misread
 const CODE = /^[A-HJKMNP-Z]{5}$/, DAY = 864e5, MAX_GAME = 400_000;
 const KEY = /^[a-z0-9]{16,64}$/, newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('');
 const device = req => (req.headers.get('cookie') || '').match(/(?:^|;\s*)sb=([a-z0-9]{32})(?:;|$)/)?.[1] || null;
+/* The review page (public/review.html) opens with a private link. Only this fingerprint of its key is in the code; to replace
+   the key, put the SHA-256 of a new long random one here. */
+const REVIEW = '8dce387780f4e5639e1916918b0a901df4cd6b40d38defd01a04d5b93b242f0b';
+const mayReview = async req => { const k = req.headers.get('x-key') || ''; return k.length >= 32 && [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))].map(n => n.toString(16).padStart(2, '0')).join('') === REVIEW; };
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 
 export default {
@@ -41,7 +47,7 @@ export default {
     if (path === '/api/game' && req.method === 'POST') {     // a finished game against the computer
       const text = await req.text(); if (text.length > MAX_GAME) return json({ error: 'too long' }, 413);
       let g; try { g = JSON.parse(text); } catch { return json({ error: 'bad' }, 400); }
-      if (g?.v !== 1 || g.kind !== 'cpu' || !Array.isArray(g.init) || g.init.length !== 102 || !Array.isArray(g.acts) || g.acts.length < 20) return json({ error: 'bad' }, 400);
+      if (g?.v !== 1 || g.kind !== 'cpu' || !Array.isArray(g.init) || g.init.length !== 102 || !Array.isArray(g.acts) || g.acts.length < 20 || (g.winner !== 0 && g.winner !== 1 && g.winner !== 'draw')) return json({ error: 'bad' }, 400);
       return json({ saved: await archive().add('cpu', text) });
     }
     if (path.startsWith('/api/file/') && req.method === 'POST') {   // saved game files
@@ -53,9 +59,17 @@ export default {
       if (what === 'start') return json(await vault.start(String(m.file), m.turn, String(m.with)));
     }
     if (path === '/api/training' && req.method === 'GET') return json(await env.TRAINER.get(env.TRAINER.idFromName('main')).status());
+    if (path.startsWith('/api/review') && req.method === 'GET') {   // finished games and the computer's habits
+      if (!await mayReview(req)) return json({ error: 'not allowed' }, 403);
+      const trainer = env.TRAINER.get(env.TRAINER.idFromName('main')), id = path.match(/^\/api\/review\/(\d{1,9})$/);
+      if (path === '/api/review') return json({ ...await trainer.report(), games: await archive().finished() });
+      const text = id && await archive().finishedGame(+id[1]); if (!text) return json({ error: 'not found' }, 404);
+      const rec = JSON.parse(text); let found = []; if (rec.kind === 'cpu') try { found = R.review(rec).found.map(({ board, ...f }) => f); } catch { }
+      return json({ rec, found, checks: R.CHECKS });
+    }
     return json({ error: 'not found' }, 404);
   },
-  async scheduled(event, env) { await env.TRAINER.get(env.TRAINER.idFromName('main')).begin(); }   // nightly, see wrangler.jsonc
+  async scheduled(event, env) { const t = env.TRAINER.get(env.TRAINER.idFromName('main')); await t.begin(); await t.report(); }   // nightly, see wrangler.jsonc
 };
 
 export class Archive extends DurableObject {
@@ -72,6 +86,10 @@ export class Archive extends DurableObject {
     this.sql.exec('INSERT INTO games (kind, at, game) VALUES (?, ?, ?)', kind, Date.now(), game); return true;
   }
   list(after) { return this.sql.exec('SELECT id, kind, at, game FROM games WHERE id > ? ORDER BY id LIMIT 10', after).toArray(); }
+  finished() {                                             // the latest finished games, without the moves
+    return this.sql.exec("SELECT id, kind, at, json_extract(game,'$.level') AS level, json_extract(game,'$.ai') AS ai, json_extract(game,'$.winner') AS winner, json_array_length(game,'$.acts') AS acts FROM games WHERE json_extract(game,'$.winner') IS NOT NULL ORDER BY id DESC LIMIT 300").toArray();
+  }
+  finishedGame(id) { return this.sql.exec("SELECT game FROM games WHERE id = ? AND json_extract(game,'$.winner') IS NOT NULL", id).toArray()[0]?.game || null; }
   model() { const r = this.sql.exec('SELECT model FROM models ORDER BY version DESC LIMIT 1').toArray()[0]; return r ? JSON.parse(r.model) : null; }
   /* friend rooms: a second copy, and who sits where */
   keepRoom(code, info, room) { this.sql.exec('INSERT OR REPLACE INTO rooms (code, at, info, room) VALUES (?, ?, ?, ?)', code, Date.now(), info, room); }
@@ -283,7 +301,9 @@ export class Trainer extends DurableObject {
     const old = await this.ctx.storage.get('job') || {};
     if (old.phase === 'study' || old.phase === 'practice') { await this.ctx.storage.setAlarm(Date.now() + 100); return 'already running'; }
     const newest = await this.archive().newest();
-    if (old.began && newest <= (old.after || 0)) return 'nothing new';
+    const stats = await this.ctx.storage.get('stats'), again = !!stats && stats.v !== 2;   // studied games that were given up: start over without them
+    if (old.began && !again && newest <= (old.after || 0)) return 'nothing new';
+    if (again) { old.after = 0; await this.ctx.storage.delete('stats'); this.sql.exec('DELETE FROM starts'); }
     const small = this.env.TRAIN_SMALL === '1';            // a miniature run, for testing
     await this.ctx.storage.put('job', { phase: 'study', began: Date.now(), after: old.after || 0, budget: 2500, rounds: small ? 1 : 3, last: small ? 20 : 400, fails: 0, lastResult: old.lastResult || null });
     await this.ctx.storage.setAlarm(Date.now() + 100); return 'started';
@@ -292,6 +312,20 @@ export class Trainer extends DurableObject {
     let j = await this.ctx.storage.get('job'); if (!j) { await this.begin(); j = await this.ctx.storage.get('job'); }   // the very first training starts by itself
     const st = await this.ctx.storage.get('stats'), q = j.phase === 'practice' ? await this.ctx.storage.get('search') : null;
     return { phase: j.phase, began: j.began, ended: j.ended || null, studied: st ? st.games : 0, ignored: st ? st.ignored : 0, practice: q ? { played: q.played, of: L.total(q), round: q.round, stage: q.stage } : null, lastResult: j.lastResult, slices: j.slices || 0, fails: j.fails, error: j.error || null };
+  }
+  /* Mistakes the computer keeps making (src/review.js): looks at the games that are new, then returns the totals. */
+  report() { return this.reporting ??= this.reviewNew().finally(() => { this.reporting = null; }); }
+  async reviewNew() {
+    const book = await this.ctx.storage.get('book') || R.newBook(); let seen = 0;
+    for (let k = 0; k < 5; k++) {                          // up to 50 games at a time; the next visit goes on from there
+      const page = await this.archive().list(book.after); if (!page.length) break;
+      for (const g of page) {
+        book.after = g.id; seen++; if (g.kind !== 'cpu') continue;
+        try { const rec = JSON.parse(g.game); if (rec.winner !== null) R.tally(book, R.review(rec)); } catch { book.bad++; }
+      }
+    }
+    if (seen) await this.ctx.storage.put('book', book);
+    return { checks: R.CHECKS, sums: book.sums, shots: book.shots, unreadable: book.bad, selfplay: SELF };
   }
   async alarm() {
     const db = this.ctx.storage, j = await db.get('job'); if (!j || (j.phase !== 'study' && j.phase !== 'practice')) return;
@@ -310,6 +344,7 @@ export class Trainer extends DurableObject {
     this.sql.exec('DELETE FROM starts WHERE id <= (SELECT MAX(id) FROM starts) - 1000');
     const old = await this.archive().model() || {}, styles = old.styles?.length ? old.styles : L.STYLES;
     if (st.games) await this.archive().setModel(JSON.stringify({ ...old, version: (old.version || 0) + 1, styles, ...L.tables(st) }));   // habits help at once
+    else if (old.place) await this.archive().setModel(JSON.stringify({ ...old, version: (old.version || 0) + 1, styles, place: undefined, moved: undefined }));
     await db.put('search', L.newSearch(styles, j.rounds, j.last)); j.phase = 'practice';
   }
   async practise(j) {

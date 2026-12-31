@@ -11,6 +11,7 @@
     pull: 1.94, danger: 2.23, min: 0, tempo: 1.39, info: 2.09, know: .27, stale: .0114, kin: .38, kv: .42, g2: .44, g3: .9, soft: 2,
     rest: .68, guard: 5.84, fort: 15.4, home: .72, idle: 1.3, shot: .93, shy: .3, via: .89, eager: 1.09, lone: 0
   };
+  const VERSION = 2;                                     // raise by one whenever the computer's play changes: reports are kept per version
   const LEVELS = {
     easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0 },
     mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4 },
@@ -355,6 +356,6 @@
     return { choose };
   }
 
-  const api = { arrange, create, beliefs, LEVELS, BASE, STYLES, MOVED_AT };
+  const api = { VERSION, arrange, create, beliefs, LEVELS, BASE, STYLES, MOVED_AT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AI = api;
 })(typeof self !== 'undefined' ? self : this);

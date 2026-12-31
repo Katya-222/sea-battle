@@ -23,8 +23,8 @@
   class LocalMatch {
     constructor(state, level, onEvents, rec) { this.s = state; this.level = level; this.on = onEvents; this.ai = AI.create(level, Math.random, model); this.off = false; this.rec = rec || null; }
     apply(a) { const ev = E.apply(this.s, a); if (this.rec) { this.rec.acts.push(a); if (this.s.winner !== null) this.keep(); } return ev; }
-    keep() {                                                       // send the game to the server for training, once
-      const r = this.rec; if (!r || !server || r.sent || r.resumed || r.acts.length < 40) return; r.sent = true; r.winner = this.s.winner;
+    keep() {                                                       // send the finished game to the server, once; games given up are not kept
+      const r = this.rec; if (!r || !server || r.sent || r.resumed || this.s.winner === null || r.acts.length < 40) return; r.sent = true; r.winner = this.s.winner;
       fetch('api/game', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(r) }).catch(() => { });
     }
     view() { return E.view(this.s, ME); }
@@ -407,7 +407,7 @@
   const newSetup = () => useSetup(HOME);
   function reset() {
     if (room) return goHome();
-    if (match && !match.online) { match.off = true; match.keep(); }
+    if (match && !match.online) match.off = true;
     match = null; mode = 'setup'; busy = false; log = []; last = null; closePop(); sea.querySelectorAll('.say,.boom').forEach(b => b.remove()); showLog(); note('Place your fleet, then start the game.', 'sys'); newSetup(); }
   const clearBoard = () => { els.forEach(e => e.remove()); els.clear(); $('h1')?.remove(); $('h2')?.remove(); sel = null; };
   function begin(state, lv, rec) { clearBoard(); mode = 'play'; busy = false; match = new LocalMatch(state, lv, onEvents, rec); refresh(); match.run(); }
@@ -417,7 +417,7 @@
     store.set('sb-setup', mine); log = []; last = null;
     note(first ? 'The computer won the toss and goes first.' : 'You won the toss and go first.', 'sys');
     const s = E.newGame(mine, AI.arrange(1, Math.random, [], level === 'easy' ? 0 : 1), first);
-    begin(s, level, E.record(s, 'cpu', { level, model: model?.version || 0 })); save();
+    begin(s, level, E.record(s, 'cpu', { level, ai: AI.VERSION, model: model?.version || 0 })); save();
   }
 
   /* ---------- playing a friend ---------- */
@@ -497,7 +497,7 @@
     if (r.error) { $('loadNote').textContent = r.error; return; }
     $('load').close(); if (r.code) return enter(r.code, r.key);
     if (room) { room.close(false); room = null; history.replaceState(null, '', location.pathname); }
-    if (match && !match.online) { match.off = true; match.keep(); }
+    if (match && !match.online) match.off = true;
     match = null; log = []; last = null; r.story.forEach(tell); note('Opened from a file.', 'sys'); level = $('loadLevel').value; begin(r.state, level, r.rec); save();
   };
   function enter(code, key) {

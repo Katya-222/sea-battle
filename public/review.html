@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Sea Battle: game review</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><link rel="icon" href="icon.png">
+<style>
+body{margin:0;background:#0a3a46;color:#fff;font:16px/1.45 Barlow,system-ui,sans-serif}main{max-width:900px;margin:0 auto;padding:20px 16px 60px}h1{font-size:28px;margin:0 0 4px}h2{font-size:20px;margin:28px 0 8px}p{margin:0 0 10px;color:#c3dfe4}a{color:#ffd53d}
+select,button{font:inherit;padding:6px 12px;border-radius:6px;background:#072d37;color:#fff;border:1px solid #ffffff55;min-height:44px}button{cursor:pointer}
+details{background:#072d37;border-radius:8px;padding:10px 12px;margin:6px 0}summary{cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:4px 14px;list-style:none}summary::-webkit-details-marker{display:none}
+.n{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}.s{grid-column:1/-1;color:#c3dfe4;font-size:14px}.hot .n{color:#ffd53d}
+.sea{display:grid;grid-template-columns:repeat(15,1fr);background:#1c7d90;border-radius:6px;overflow:hidden;margin:10px 0 6px}.sea i{aspect-ratio:1.35;border:1px solid #ffffff22;display:grid;place-items:center;font:700 clamp(8px,1.7vw,14px)/1 Barlow,system-ui,sans-serif}
+.c{background:#d2322b}.p{background:#fff;color:#08303a}.h{opacity:.62}.at{outline:3px solid #ffd53d;outline-offset:-3px}.fr{outline:3px dashed #ffd53d;outline-offset:-3px}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #ffffff22}.num td:not(:first-child),.num th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bar input{flex:1;min-width:160px;height:44px}.marks{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.marks button{font-size:14px;text-align:left}
+</style></head><body><main id="out"><p>Loading…</p></main>
+<script src="engine.js"></script>
+<script>
+/* Address: review#KEY for the overview, review#KEY/12 for game 12, review#KEY/12/340 for that game after 340 steps. */
+const E=Engine,out=document.getElementById('out'),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e},r1=x=>x<.05&&x>0?'under 0.1':x.toFixed(1);
+const LV={easy:'Easy',mid:'Medium',hard:'Hard'},NAMES={BB:'battleship',CR:'cruiser',DD:'destroyer',FR:'frigate',TB:'torpedo boat',MS:'minesweeper',SB:'submarine',F:'fort',A:'bomb',T:'torpedo',M:'mine'},KEY=Object.entries(NAMES).map(([k,v])=>k+' '+v).join(', ');
+const link=(t,h)=>{const a=el('a','',t);a.href='#'+h;return a},sq=(x,y)=>String.fromCharCode(65+x)+(12-y);
+let key='',game=null;
+const get=async p=>{const r=await fetch('api/review'+p,{headers:{'x-key':key}});if(!r.ok)throw Error(r.status===403?'This page needs its private link.':r.status===404?'That game doesn’t exist.':'It could not be loaded. Try again in a moment.');return r.json()};
+function board(list,at,from){const sea=el('div','sea'),m={};list.forEach(p=>m[p[2]+','+p[3]]=p);for(let y=0;y<12;y++)for(let x=0;x<15;x++){const p=m[x+','+y],c=el('i',p?(p[0]?'c':'p')+(p[4]?'':' h'):'',p?p[1]:'');if(p)c.title=(p[0]?'red ':'white ')+NAMES[p[1]]+' '+sq(x,y);if(at&&at[0]===x&&at[1]===y)c.classList.add('at');if(from&&from[0]===x&&from[1]===y)c.classList.add('fr');sea.append(c)}return sea}
+const winner=(k,w)=>w==='draw'?'Draw':k==='cpu'?w===1?'Computer won':'Player won':w===1?'Red won':'White won';
+
+function overview(d){
+  out.textContent='';out.append(el('h1','','Game review'),el('p','','Every finished game against the computer is replayed and checked for bad habits. Keep this page’s link private: it opens all finished games.'));
+  const keys=Object.keys(d.sums).sort((a,b)=>parseInt(b)-parseInt(a)||d.sums[b].games-d.sums[a].games),body=el('div');
+  if(!keys.length)out.append(el('p','','No finished games against the computer yet. Play one to the end and it will show up here.'));
+  else{const pick=el('select');pick.setAttribute('aria-label','Computer version and level');keys.forEach(k=>{const[v,l]=k.split('|'),n=d.sums[k].games,o=el('option','',LV[l]+', computer version '+v+' ('+n+(n===1?' game)':' games)'));o.value=k;pick.append(o)});out.append(pick,body);
+  const show=()=>{const k=pick.value,[v,l]=k.split('|'),b=d.sums[k],own=d.selfplay[l];body.textContent='';
+    body.append(el('h2','','Habits'),el('p','','The computer won '+b.won+' of '+b.games+'. '+(b.games<10?'With fewer than 10 games, treat these numbers as hints. ':'')+'Yellow means it happens clearly more often against people than when the computer plays itself.'));
+    Object.keys(d.checks).map(id=>({id,x:(b.n[id]||0)/b.games,y:own&&own.n[id]||0})).sort((a,c)=>(c.x-c.y)-(a.x-a.y)).forEach(({id,x,y})=>{
+      const row=el('details',b.games>=5&&x>.3&&x>1.5*y?'hot':''),s=el('summary');s.append(el('span','',d.checks[id]),el('span','n',r1(x)+' per game'),el('span','s','In '+(b.in[id]||0)+' of '+b.games+(b.games===1?' game':' games')+'. Playing itself: '+r1(y)+' per game.'));row.append(s);
+      const shots=(d.shots[v+'|'+id]||[]).filter(q=>q.level===l).reverse();if(!shots.length)row.append(el('p','','No example.'));
+      shots.forEach(q=>row.append(board(q.board,q.at,q.from),el('p','','Turn '+q.n+'. Red is the computer, white the player. Pale pieces were still hidden. Solid yellow: where it happened. Dashed: where it came from.')));body.append(row)});
+    body.append(el('h2','','How the computer lost pieces'));const t=el('table','num'),by={};for(const q in b.losses){const h=q.split('|')[0];by[h]=(by[h]||0)+b.losses[q]}
+    const tr=(head,...c)=>{const r=el('tr');c.forEach(x=>r.append(el(head?'th':'td','',x)));return r};t.append(tr(1,'Cause','Per game','Playing itself'));Object.keys(by).sort((a,c)=>by[c]-by[a]).forEach(h=>t.append(tr(0,h[0].toUpperCase()+h.slice(1),r1(by[h]/b.games),own?r1(own.losses[h]||0):'')));body.append(t)};pick.onchange=show;show()}
+  out.append(el('h2','','Finished games'));if(!d.games.length)return out.append(el('p','','None yet.'));
+  const t=el('table'),hd=el('tr');['Game','Finished','Played','Result','Steps'].forEach(x=>hd.append(el('th','',x)));t.append(hd);
+  d.games.forEach(g=>{const r=el('tr'),a=el('td');a.append(link('Game '+g.id,key+'/'+g.id));r.append(a,el('td','',new Date(g.at).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})),el('td','',g.kind==='cpu'?(LV[g.level]||'Computer')+(g.ai?', version '+g.ai:', version 1'):'Two friends'),el('td','',winner(g.kind,g.winner)),el('td','',g.acts));t.append(r)});out.append(t)}
+
+function tell(rec,a,before,ev){                                   // one step in words
+  const who=o=>rec.kind==='cpu'?o?'Computer':'Player':o?'Red':'White',o=before.phase==='answer'?1-before.turn:before.turn,p=before.pieces[a.id],w=who(o);let t='';
+  if(a.k==='move')t=w+' moves '+NAMES[p.t]+' '+sq(p.x,p.y)+' to '+sq(a.x,a.y);else if(a.k==='ask'){const d=before.pieces[a.target],n=E.defGroup(before,p).length;t=w+' asks '+sq(d.x,d.y)+' with '+NAMES[p.t]+' '+sq(p.x,p.y)+(n>1?' (backed by a group of '+n+')':'')}
+  else if(a.k==='answer')t=w+' answers as '+a.n;else if(a.k==='end')t=w+' ends the turn';else if(a.k==='fire')t=w+' fires the torpedo at '+sq(p.x,p.y)+' '+['up','right','down','left'][a.dir];else if(a.k==='bomb')t=w+' sets off the bomb';else return'The game was handed over';
+  for(const e of ev){const dead=(e.dead||[]).map(d=>who(d.o).toLowerCase()+' '+NAMES[d.t]+' '+sq(d.x,d.y));if(e.e==='ask')t+='. Answer: '+(e.n>1?e.n+' x ':'')+NAMES[e.t];if(e.e==='torpgone')t+='. A torpedo leaves the board';if(dead.length)t+='. Lost: '+dead.join(', ')}return t+'.'}
+function one(id,g,step){
+  const rec=g.rec,N=rec.acts.length;out.textContent='';const back=el('p');back.append(link('All games',key));out.append(back,el('h1','','Game '+id),el('p','',(rec.kind==='cpu'?(LV[rec.level]||'Computer')+' computer, version '+(rec.ai||1)+'. Red is the computer, white the player.':'Two friends. Red started at the top, white at the bottom.')+' '+winner(rec.kind,rec.winner)+'. Pale pieces are still hidden from the other side.'));
+  const sea=el('div'),txt=el('p'),bar=el('div','bar'),pr=el('button','','Back'),nx=el('button','','Next'),r=el('input');pr.setAttribute('aria-label','One step back');nx.setAttribute('aria-label','One step on');r.type='range';r.min=0;r.max=N;r.setAttribute('aria-label','Step');bar.append(pr,r,nx);const log=el('ol');
+  const show=i=>{i=Math.max(0,Math.min(N,i));r.value=i;const s=E.rebuild(rec,i).state;let t='Start of the game.',at,from;if(i){const b=E.rebuild(rec,i-1).state,a=rec.acts[i-1];const c=JSON.parse(JSON.stringify(b));let ev=[];if(a.k!=='mode'){c.old=true;ev=E.apply(c,a)}t=tell(rec,a,b,ev);const p=b.pieces[a.id],d=b.pieces[a.target];if(p)from=[p.x,p.y];if(d)at=[d.x,d.y];else if('x'in a)at=[a.x,a.y]}
+    sea.textContent='';sea.append(board(s.pieces.filter(p=>p.alive).map(p=>[p.o,p.t,p.x,p.y,p.known]),at,from));txt.textContent='Step '+i+' of '+N+', turn '+s.n+'. '+t;history.replaceState(null,'','#'+key+'/'+id+'/'+i)};
+  pr.onclick=()=>show(+r.value-1);nx.onclick=()=>show(+r.value+1);r.oninput=()=>show(+r.value);out.append(sea,txt,bar);
+  const turns=E.rebuild(rec).turns,stepOf=n=>(turns.filter(t=>t.n<=n).pop()||{at:0}).at;
+  if(g.found.length){out.append(el('h2','','Moments to look at'));const by={};g.found.forEach(f=>(by[f.id]=by[f.id]||[]).push(f));for(const k in by){const dt=el('details'),s=el('summary');s.append(el('span','',g.checks[k]),el('span','n',by[k].length+'×'));dt.append(s);const m=el('div','marks');by[k].slice(0,60).forEach(f=>{const b=el('button','','Turn '+f.n);b.onclick=()=>{show(stepOf(f.n)+1);scrollTo(0,0)};m.append(b)});dt.append(m);out.append(dt)}}
+  const all=el('details'),sm=el('summary');sm.append(el('span','','Every step in words'));all.append(sm);all.ontoggle=()=>{if(!all.open||all.dataset.done)return;all.dataset.done=1;const s=E.rebuild(rec,0).state,ol=el('ol');for(const a of rec.acts){if(a.k==='mode'){s.polite=!!a.polite;ol.append(el('li','','The game was handed over'));continue}const b=JSON.parse(JSON.stringify(s));s.old=true;const ev=E.apply(s,a);ol.append(el('li','',tell(rec,a,b,ev)))}all.append(ol)};out.append(all,el('p','',KEY+'. Columns are A to O from the left, rows 1 to 12 from the bottom.'));show(step??0)}
+async function go(){const[k,id,step]=location.hash.slice(1).split('/');key=k||'';try{if(id){if(!game||game.id!==id)game={id,g:await get('/'+id)};one(id,game.g,step?+step:0)}else overview(await get(''))}catch(e){out.textContent='';out.append(el('p','',e.message))}}
+addEventListener('hashchange',go);go();
+</script></body></html>

@@ -19,12 +19,12 @@ function newStats() {                                     // begin with sensible
     const h = hints[t] || [1, 1, 1, 1], sum = h.reduce((a, b) => a + b); place[t] = h.map(x => x / sum * 12 * E.COUNTS[t]);
     moved.forEach((m, i) => { m[t] = [(t === 'F' ? 0 : t === 'M' ? .08 : t === 'T' ? .15 : [.25, .4, .55, .7][i]) * 30, 30]; });
   }
-  return { place, moved, games: 0, ignored: 0, cpu: 0, cpuWins: 0, lostTo: {} };
+  return { v: 2, place, moved, games: 0, ignored: 0, cpu: 0, cpuWins: 0, lostTo: {} };
 }
 function learn(st, text) {                                // returns positions and fleets to practise from
   const starts = [], seenAt = [], shots = []; let rec, end;
   try {
-    rec = JSON.parse(text); const people = rec.kind === 'pvp' ? [0, 1] : [0], done = new Set(); let next = 30 + Math.floor(Math.random() * 40);
+    rec = JSON.parse(text); if (rec.winner === null) return []; const people = rec.kind === 'pvp' ? [0, 1] : [0], done = new Set(); let next = 30 + Math.floor(Math.random() * 40);
     end = E.replay(rec, s => {                            // a game that doesn't replay exactly throws, and is ignored
       if (s.phase !== 'move') return;
       if (s.n >= next && shots.length < 6) { next += 50 + Math.floor(Math.random() * 40); shots.push(JSON.stringify({ state: s })); }
