@@ -34,13 +34,16 @@ with sync_playwright() as p:
         elif a['k']=='fire': click(g,*P[a['id']]); g.locator('#acts button',has_text=['up','right','down','left'][a['dir']]).click(timeout=800)
         elif a['k']=='bomb': click(g,*P[a['id']]); g.click('text=Detonate',timeout=800)
         return a['k']
-    n=0; t0=time.time(); shot=0
+    n=0; t0=time.time(); shot=0; LT=None; LTT=t0
     for g in(A,B): g.evaluate('SPEED=.02')
     while time.time()-t0<float(sys.argv[1] if len(sys.argv)>1 else 240) and A.evaluate("window.__v.winner")is None:
         for g in(A,B):
             try: r=step(g)
             except Exception: r=None
             if r: n+=1
+            tn=A.evaluate("window.__v.n+'/'+window.__v.phase")
+            if tn!=LT: LT=tn; LTT=time.time()
+            if time.time()-LTT>15: print('STUCK at',tn,'|',head(A),'|',head(B)); raise SystemExit(1)
             if r=='answer' and not shot: shot=1
         if n>=60 and shot<2:
             shot=2; B.reload(); B.wait_for_timeout(700); B.evaluate('SPEED=.02'); print('after reload B:',head(B)); 

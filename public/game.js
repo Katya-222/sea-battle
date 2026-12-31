@@ -181,8 +181,8 @@
     if (match.online && !match.info.friend && !my) return status('Friend’s turn', 'Your friend isn’t here right now. You can close this page: the game is saved, and you’ll find it under Friends.');
     const fleetLeft = o => E.TYPES.filter(t => E.isShip(t) || t === 'A').some(t => v.pieces.filter(p => p.o === o && !p.alive && p.t === t).length < E.COUNTS[t]) || v.pieces.some(p => p.o === o && p.alive && p.fly);
     if (!fleetLeft(ME) && !fleetLeft(1) && !busy) return status('Stalemate', 'Neither side has a ship or bomb left, so no more forts can be taken. Nobody wins this one.' + friendNote(), again());
-    if (my && !fleetLeft(ME)) {
-      const m = match; setTimeout(() => m === match && !busy && act({ k: 'end' }), 500);   // nothing can move, so pass for the player
+    if (my && v.phase !== 'answer' && !fleetLeft(ME)) {       // a question about a fort or mine still has to be answered
+      const m = match; setTimeout(() => m === match && !busy && match.view().phase !== 'answer' && act({ k: 'end' }), 500);   // nothing can move, so pass for the player
       return status('Your turn', 'You have no ships left, so your turns are skipped.');
     }
     if (!my) return status(v.actor === ME ? 'Your turn' : match.online ? 'Friend’s turn' : 'Computer’s turn', '…');
