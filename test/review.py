@@ -14,6 +14,7 @@ errs=[]
 with sync_playwright() as p:
     b=p.chromium.launch(); g=b.new_page(viewport={'width':1000,'height':900}); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(U+'/review'); g.wait_for_timeout(700); print('page without key:',g.inner_text('#out'))
     g.goto(U+'/review#'+K); g.wait_for_selector('text=Finished games'); g.locator('details').first.click(); g.screenshot(path='/tmp/w1.png',full_page=True)
+    g.locator('summary',has_text='How people play').click(); g.wait_for_selector('text=wins the question',timeout=20000); print('style table rows:',g.locator('details[open] table tr').count()); g.locator('summary',has_text='How people play').click()
     g.locator('text=/^Game \\d+$/').first.click(); g.wait_for_selector('text=Every step in words'); [g.get_by_role('button',name='One step on').click() for _ in range(5)]; print(g.locator('#out p').nth(2).inner_text())
     if g.locator('details',has=g.locator('.marks')).count(): g.locator('details',has=g.locator('.marks')).first.locator('summary').click(); g.locator('.marks button').first.click(); print('jump:',g.locator('#out p').nth(2).inner_text())
     g.locator('text=Every step in words').click(); g.wait_for_timeout(400); n=g.locator('ol li').count(); print('steps in words:',n,'| last:',g.locator('ol li').last.inner_text()); g.locator('text=Every step in words').click(); g.screenshot(path='/tmp/w2.png',full_page=True)
