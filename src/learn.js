@@ -1,12 +1,13 @@
 /* What the nightly training does, one small piece at a time (src/worker.js calls these).
      1. learn()    replays a saved game and notes where people put pieces, which ones they move, and positions worth practising.
-     2. search     evolves the strategy: candidates play the current computer, half from real fleets and positions,
+     2. search     evolves the strategy: candidates play the current computer, and every third pair of games a partner that
+                   fights with groups of three like many people do (src/partner.js); most start from real fleets and positions,
                    with extra weight on games the computer lost. The best ones have "children" with small changes.
      3. final      the best candidate plays a fresh match and replaces the current strategy only if it clearly wins. */
-const E = require('../public/engine.js'), A = require('../public/ai.js');
+const E = require('../public/engine.js'), A = require('../public/ai.js'), P = require('./partner.js');
 
 const RANGE = {
-  pull: [.5, 12], danger: [.1, 5], min: [-.5, 3], tempo: [0, 5], info: [0, 3], know: [0, .5], stale: [0, .02], kin: [.05, 2], kv: [0, 1],
+  pull: [.5, 12], danger: [.1, 5], min: [-.5, 3], tempo: [0, 5], info: [0, 3], know: [0, .5], stale: [0, .02], kin: [.05, 2], solo: [0, 1], join: [0, 2], gather: [1, 6], kv: [0, 1],
   g2: [.2, 1.3], g3: [.2, 1.4], soft: [.4, 4], rest: [0, 1.2], guard: [0, 9], fort: [10, 100], home: [0, 2.5], idle: [0, 4], shot: [-1, 3],
   shy: [-3, 3], via: [.3, 1.1], eager: [0, 5], lone: [-1, 3]
 };
@@ -53,12 +54,12 @@ function battle(me, foe, model, start, seat) {
   let s;
   if (start?.state) { s = structuredClone(start.state); s.rules = 2; }
   else {
-    const sets = [A.arrange(0, Math.random, [], 1), A.arrange(1, Math.random, [], 1)];
+    const sets = [A.arrange(0, Math.random, [], 1), A.arrange(1, Math.random, [], 1)]; if (foe === 'partner') sets[1 - seat] = P.fleet(1 - seat);
     if (start?.setup) sets[1 - seat] = start.setup.map(([t, x, y]) => seat ? { t, x: E.W - 1 - x, y: E.H - 1 - y } : { t, x, y });   // a person's fleet, for the opponent
     s = E.newGame(sets[0], sets[1], Math.random() < .5 ? 0 : 1);
   }
   s.polite = false;
-  const ai = []; ai[seat] = A.create(me, Math.random, model); ai[1 - seat] = A.create(foe, Math.random, model);
+  const ai = []; ai[seat] = A.create(me, Math.random, model); ai[1 - seat] = foe === 'partner' ? P.create() : A.create(foe, Math.random, model);
   let k = 0; for (; s.winner === null && k < 1600 && !E.stuck(s); k++) { const o = E.actor(s); E.apply(s, ai[o].choose(E.view(s, o))); }
   return { r: s.winner === null || s.winner === 'draw' ? .5 : s.winner === seat ? 1 : 0, k };
 }
@@ -76,8 +77,8 @@ function nextGame(q, nStarts) {                           // { c, me, foe, start
     const target = q.stage === 'all' ? 12 : q.stage === 'half' ? 40 : q.stage === 'top' ? 40 + 40 * q.round : q.last;
     const c = list.find(c => c.n < target);
     if (c) {                                              // every start is played twice with the seats swapped, so luck helps nobody
-      const pair = c.n >> 1; c.plan[pair] ??= { foe: Math.floor(Math.random() * q.champs.length), start: nStarts && pair % 4 ? Math.floor(Math.random() * nStarts) : -1 };
-      return { c, me: c.w, foe: q.champs[c.plan[pair].foe], start: c.plan[pair].start, seat: c.n & 1 };
+      const pair = c.n >> 1; c.plan[pair] ??= { foe: q.stage !== 'final' && pair % 3 === 2 ? -1 : Math.floor(Math.random() * q.champs.length), start: nStarts && pair % 4 ? Math.floor(Math.random() * nStarts) : -1 };
+      return { c, me: c.w, foe: q.champs[c.plan[pair].foe] || 'partner', start: c.plan[pair].start, seat: c.n & 1 };
     }
     if (q.stage === 'all') { q.pool.sort((a, b) => rate(b) - rate(a)); q.pool.length = 7; q.stage = 'half'; }
     else if (q.stage === 'half') { q.pool.sort((a, b) => safe(b) - safe(a)); q.stage = 'top'; }
@@ -92,4 +93,4 @@ const score = (q, job, r) => { job.c.s += r; job.c.n++; q.played++; };
 const verdict = q => ({ wins: +rate(q.final).toFixed(3), games: q.final.n, accepted: rate(q.final) - 1.64 * Math.sqrt(.25 / q.final.n) > .5, style: Object.fromEntries(Object.keys(RANGE).map(k => [k, q.final.w[k]])) });
 const total = q => { let n = 0; for (let r = 1; r <= q.rounds; r++) n += (r === 1 ? 16 * 12 : 11 * 12) + 7 * 28 + 3 * 40 * r; return n + q.last; };
 
-module.exports = { newStats, learn, tables, battle, newSearch, nextGame, score, verdict, total, STYLES: A.STYLES };
+module.exports = { AI: A.VERSION, newStats, learn, tables, battle, newSearch, nextGame, score, verdict, total, STYLES: A.STYLES };

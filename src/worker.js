@@ -343,9 +343,9 @@ export class Trainer extends DurableObject {
     for (const g of page) { for (const s of L.learn(st, g.game)) this.sql.exec('INSERT INTO starts (start) VALUES (?)', s); j.after = g.id; }
     await db.put('stats', st); if (page.length) return;
     this.sql.exec('DELETE FROM starts WHERE id <= (SELECT MAX(id) FROM starts) - 1000');
-    const old = await this.archive().model() || {}, styles = old.styles?.length ? old.styles : L.STYLES;
-    if (st.games) await this.archive().setModel(JSON.stringify({ ...old, version: (old.version || 0) + 1, styles, ...L.tables(st) }));   // habits help at once
-    else if (old.place) await this.archive().setModel(JSON.stringify({ ...old, version: (old.version || 0) + 1, styles, place: undefined, moved: undefined }));
+    const old = await this.archive().model() || {}, styles = old.ai === L.AI && old.styles?.length ? old.styles : L.STYLES;
+    if (st.games) await this.archive().setModel(JSON.stringify({ ...old, version: (old.version || 0) + 1, ai: L.AI, styles, ...L.tables(st) }));   // habits help at once
+    else if (old.place) await this.archive().setModel(JSON.stringify({ ...old, version: (old.version || 0) + 1, ai: L.AI, styles, place: undefined, moved: undefined }));
     await db.put('search', L.newSearch(styles, j.rounds, j.last)); j.phase = 'practice';
   }
   async practise(j) {
@@ -354,8 +354,8 @@ export class Trainer extends DurableObject {
     for (let used = 0; used < j.budget;) {
       const job = L.nextGame(q, ids.length);
       if (!job) {
-        const v = L.verdict(q), styles = old.styles?.length ? old.styles : L.STYLES, st = await db.get('stats');
-        if (v.accepted) await this.archive().setModel(JSON.stringify({ ...old, version: (old.version || 0) + 1, styles: [v.style, ...styles.slice(0, 2)] }));
+        const v = L.verdict(q), styles = old.ai === L.AI && old.styles?.length ? old.styles : L.STYLES, st = await db.get('stats');
+        if (v.accepted) await this.archive().setModel(JSON.stringify({ ...old, version: (old.version || 0) + 1, ai: L.AI, styles: [v.style, ...styles.slice(0, 2)] }));
         j.lastResult = { wins: v.wins, games: v.games, accepted: v.accepted, practised: q.played, computerWon: st.cpuWins, ofGames: st.cpu, lostTo: st.lostTo };
         j.phase = 'idle'; j.ended = Date.now(); await db.delete('search'); return;
       }

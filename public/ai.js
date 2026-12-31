@@ -7,11 +7,11 @@
   const V = { BB: 10, CR: 7, DD: 5, FR: 3.6, TB: 3.4, MS: 3, SB: 3.6, F: 38, A: 7, T: 3, M: 2 };
   const BASE = {
     worlds: 48, replies: 12, wide: 40, noise: .1, askNoise: 0, forget: 0,     // effort and mistakes
-    // strategy weights, found by playing thousands of games against earlier versions
-    pull: 1.94, danger: 2.23, min: 0, tempo: 1.39, info: 2.09, know: .27, stale: .0114, kin: .38, kv: .42, g2: .44, g3: .9, soft: 2,
-    rest: .68, guard: 5.84, fort: 15.4, home: .72, idle: 1.3, shot: .93, shy: .3, via: .89, eager: 1.09, lone: 0
+    // strategy weights, found by playing thousands of games against earlier versions and against src/partner.js
+    pull: 1.94, danger: 2.01, min: -0.443, tempo: 1.837, info: 1.586, know: 0.297, stale: 0.011, kin: 0.05, kv: 0.555, g2: 0.399, g3: 1.106, soft: 2,
+    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46      // solo, join, gather: working in groups, see `field` and `mates`
   };
-  const VERSION = 2;                                     // raise by one whenever the computer's play changes: reports are kept per version
+  const VERSION = 3;                                     // raise by one whenever the computer's play changes: reports are kept per version
   const LEVELS = {
     easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0 },
     mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4 },
@@ -21,10 +21,10 @@
   /* Different ways to play well. One is drawn for each game, so two games rarely feel the same. */
   const STYLES = [
     {},
-    { danger: 1.91, min: .94, tempo: 1.81, info: 1.66, know: .24, stale: .0105, g3: .98, soft: 2.15, rest: .61, guard: 6.71, fort: 20.8, idle: 2.79, shot: 1, via: .84, eager: 1.66, lone: .19 },
-    { min: .6, info: 1.66, know: 0, stale: .0106, g2: 1.11, g3: .98, soft: .83, rest: .56, fort: 20.8, idle: 2.79, shot: 1, via: .8, eager: 1.5 }
+    { pull: 3.689, danger: 2.368, min: -0.172, tempo: 1.39, info: 2.058, know: 0.255, kin: 0.126, kv: 0.42, g2: 0.44, g3: 0.863, rest: 0.656, guard: 5.84, fort: 10, home: 0.72, idle: 1.3, shot: 0.93, shy: 0.997, via: 0.89, eager: 1.09, lone: -0.377, solo: 1, join: 0, gather: 3 },
+    { pull: 2.629, danger: 2.23, min: -0.072, tempo: 2.604, info: 1.56, know: 0.318, stale: 0.012, kin: 0.361, kv: 0.422, g2: 0.44, g3: 1.074, soft: 1.395, rest: 0.675, guard: 5.524, fort: 22.004, shot: 1.355, shy: 0.855, via: 0.783, eager: 0.49, lone: -1, solo: 0.248, join: 0.403, gather: 2.594 }
   ];
-  /* What training on saved games may replace: { version, weights, styles, place, moved } */
+  /* What training on saved games may replace: { version, ai, styles, place, moved }. Styles only count for the version they were trained for. */
   const MOVED_AT = [40, 90, 160];                        // turn limits for the `moved` tables
 
   /* ---------- starting arrangement ---------- */
@@ -125,7 +125,7 @@
   const cmp = (a, n, d, m) => CMP[((a * 4 + n) * SHIPS + d) * 4 + m];
 
   function create(level = 'hard', rnd = Math.random, model = null) {
-    const styles = model && model.styles && model.styles.length ? model.styles : STYLES;
+    const styles = model && model.ai === VERSION && model.styles && model.styles.length ? model.styles : STYLES;
     const L = typeof level !== 'string' ? { ...BASE, ...level } : level !== 'hard' ? LEVELS[level] : { ...BASE, ...styles[Math.floor(rnd() * styles.length)], loose: .25 }, trail = [], forget = new Set(), judged = new Set();
 
     function choose(v) {
@@ -289,25 +289,36 @@
 
       /* ---- where each type wants to go ---- */
       const myForts = mine.filter(p => p.t === 'F'), field = {}, kinds = [...new Set(mine.map(p => type[p.id]))].filter(t => t !== F && t !== M);
-      kinds.forEach(t => { field[t] = new Float64Array(CELLS); });
+      kinds.forEach(t => { field[t] = [1, 2, 3].map(() => new Float64Array(CELLS)); });
       const size = {}; for (const p of mine) { const t = type[p.id]; if (t < SHIPS) size[t] = Math.max(size[t] || 1, group(pos[p.id], t, false, null, -1)); }
       for (const p of foes) {
         const u = p.id; if (p.fly) continue;
         let guard = 0; for (const f of myForts) { const d = Math.abs(f.x - p.x) + Math.abs(f.y - p.y); if (d < 7) guard = Math.max(guard, (7 - d) * L.guard); }
         const want = {}; let any = false;
         for (const t of kinds) {
-          let e = t === A ? blastValue(pos[u]) * .5 : t === T ? E1[u] - VAL[T] : Math.max(askEV(t, 1, u), size[t] > 1 ? askEV(t, 2, u) * L.g2 : 0, size[t] > 2 ? askEV(t, 3, u) * L.g3 : 0);
-          if (e > 0 && t < SHIPS) e += guard;
-          want[t] = e; if (e > .2) any = true;
+          /* what a ship in a group of 1, 2 or 3 wants; a ship on its own feels only part of what its group could do */
+          const e = [0, 0, 0]; if (t >= SHIPS) e.fill(t === A ? blastValue(pos[u]) * .5 : E1[u] - VAL[T]);
+          else {
+            const a1 = askEV(t, 1, u), a2 = size[t] > 1 ? askEV(t, 2, u) * L.g2 : 0, a3 = size[t] > 2 ? askEV(t, 3, u) * L.g3 : 0;
+            e[0] = Math.max(a1, a2 * L.solo, a3 * L.solo); e[1] = Math.max(a1, a2, a3 * L.solo); e[2] = Math.max(a1, a2, a3);
+            for (let n = 0; n < 3; n++) if (e[n] > 0) e[n] += guard;
+          }
+          want[t] = e; if (e[2] > .2) any = true;
         }
         if (!any) continue;
         const dist = new Float64Array(CELLS).fill(99), q = [pos[u]]; dist[pos[u]] = 0;
         for (let h = 0; h < q.length; h++) { const c = q[h]; for (const k of NB[c]) { const z = dist[c] + (grid[k] < 0 ? 1 : isFoe[grid[k]] ? 4 : 2); if (z < dist[k]) { dist[k] = z; q.push(k); } } }
-        for (const t of kinds) if (want[t] > .2) { const f = field[t]; for (let k = 0; k < CELLS; k++) { const z = want[t] * 1.6 / (dist[k] + L.soft); if (z > f[k]) f[k] = z; } }
+        for (const t of kinds) for (let n = 0; n < 3; n++) if (want[t][n] > .2) { const f = field[t][n], e = want[t][n]; for (let k = 0; k < CELLS; k++) { const z = e * 1.6 / (dist[k] + L.soft); if (z > f[k]) f[k] = z; } }
       }
 
       /* ---- compare the moves ---- */
       const kin = (id, c) => { const t = type[id]; return t < SHIPS ? (group(c, t, false, null, -1) - 1) * L.kin * (L.kv + VAL[t] / 6) : 0; };
+      /* ships of a kind draw together until they stand in threes */
+      const mates = (id, t, c) => {
+        if (!L.join || t >= SHIPS) return 0; const x = c % W, y = (c - x) / W; let best = 0, second = 0;
+        for (const q of mine) if (q.id !== id && type[q.id] === t) { const r = 1 / (Math.max(0, Math.abs(q.x - x) + Math.abs(q.y - y) - 1) + L.gather); if (r > best) { second = best; best = r; } else if (r > second) second = r; }
+        return (best + second) * L.gather * L.join * (L.kv + VAL[t] / 6);
+      };
       /* the longer nothing is lost, the bolder it gets, so games don't stall */
       const calm = v.quiet > 30 ? Math.max(.08, 1 - (v.quiet - 30) / 60) : 1, care = L.danger * calm, pull = L.pull / Math.max(.3, calm);
       const base = care ? danger() : 0;
@@ -317,11 +328,11 @@
       for (const p of mine) {
         const id = p.id, t = type[id], c0 = pos[id];
         if (t === F || p.fly) continue;
-        const k0 = kin(id, c0), f = field[t];
+        const k0 = kin(id, c0), f = field[t] && field[t][t < SHIPS ? group(c0, t, false, null, -1) - 1 : 0], m0 = mates(id, t, c0);
         for (const c of E.movesFor(s, p)) {
           const c1 = c.y * W + c.x; let sc = f ? (f[c1] - f[c0]) * pull : -.8;
           grid[c0] = -1; grid[c1] = id; pos[id] = c1;
-          sc += kin(id, c1) - k0;
+          sc += kin(id, c1) - k0 + mates(id, t, c1) - m0;
           const a = bestAsk(); if (a && a.ev > L.min) sc += a.ev;
           grid[c1] = -1; grid[c0] = id; pos[id] = c0;
           if (Math.abs(c.x - p.x) + Math.abs(c.y - p.y) > 1) sc -= .15;
@@ -336,7 +347,7 @@
         if (t === T) for (const d of E.fireDirs(s, p)) for (let i = 1; i < 12; i++) {
           const x = p.x + DIRS[d][0] * i, y = p.y + DIRS[d][1] * i; if (!E.inside(x, y)) break;
           const h = grid[y * W + x]; if (h < 0) continue;
-          if (isFoe[h]) consider((E1[h] - VAL[T]) * (i <= 4 ? 1 : .3) - L.shot, { k: 'fire', id, dir: d });
+          if (isFoe[h]) consider((E1[h] + (B[h].A || 0) * blastValue(grid.indexOf(h)) - VAL[T]) * (i <= 4 ? 1 : .3) - L.shot, { k: 'fire', id, dir: d });
           break;
         }
         if (t === A) consider(blastValue(c0) - 6 + (now && now.ev > 0 ? -3 : 0), { k: 'bomb', id });
