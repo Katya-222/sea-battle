@@ -14,9 +14,11 @@ with sync_playwright() as p:
         def r(): q=g.locator('#sea').bounding_box(); return q
         def pos(x,y): q=r(); return q['x']+q['width']-y*q['width']/12, q['y']+x*q['height']/15
         q=r(); print('sea covers',round(100*q['width']*q['height']/390/760),'% of the upright screen'); tap=lambda x,y:(g.touchscreen.tap(*pos(x,y)),g.wait_for_timeout(70)); S=lambda:json.loads(g.evaluate("localStorage.getItem('sb-game')"))
-        tap(9.5,.5); [tap(x+.5,9.5) for x in range(6)]; print('destroyers placed by tapping:',sorted((q['x'],q['y']) for q in S()['setup'] if q['y']>7)==[(x,9) for x in range(6)])
+        tap(9.5,1.5); [tap(x+.5,9.5) for x in range(6)]; print('destroyers placed by tapping:',sorted((q['x'],q['y']) for q in S()['setup'] if q['y']>7)==[(x,9) for x in range(6)])
         cdp=c.new_cdp_session(g); T=lambda t,pts:cdp.send('Input.dispatchTouchEvent',{'type':t,'touchPoints':[{'x':x,'y':y,'id':0} for x,y in pts]})
         def drag(a,z,shot=None): T('touchStart',[a]); [T('touchMove',[(a[0]+(z[0]-a[0])*i/8,a[1]+(z[1]-a[1])*i/8)]) for i in range(1,9)]; g.wait_for_timeout(50); g.screenshot(path=shot) if shot else None; T('touchEnd',[]); g.wait_for_timeout(350)
+        print('top row empty while placing:',all(q['y']>0 for q in S()['setup'])); drag(pos(1.5,1.5),pos(7.5,8.5),'/tmp/r5.png'); print('cruiser/battleship dragged from tray:',[q['t'] for q in S()['setup'] if (q['x'],q['y'])==(7,8)])
+        g.evaluate("s=>localStorage.setItem('sb-game',s)",json.dumps({**S(),'setup':[{**q,'y':q['y']-1} if q['y']<8 else q for q in S()['setup']]})); g.reload(); g.wait_for_timeout(600); print('old half-placed setup moves down:',min(q['y'] for q in S()['setup']),len({(q['x'],q['y']) for q in S()['setup']}))
         o=lambda:g.evaluate("document.querySelector('aside').classList.contains('open')")
         drag((250,735),(250,600)); print('swipe opens the drawer:',o()); g.screenshot(path='/tmp/r1.png')
         d=g.evaluate("document.getElementById('drawer').scrollTop"); drag((120,600),(260,600)); print('drawer scrolls by finger:',d,'->',g.evaluate("document.getElementById('drawer').scrollTop"),'| still open:',o())

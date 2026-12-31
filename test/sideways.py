@@ -14,7 +14,7 @@ with sync_playwright() as p:
     pos=lambda x,y:(box()['x']+x*box()['width']/15,box()['y']+y*box()['height']/12)
     tap=lambda x,y:(g.touchscreen.tap(*pos(x,y)),g.wait_for_timeout(70)); S=lambda:json.loads(g.evaluate("localStorage.getItem('sb-game')"))
     print('buttons on the strip:',[t for t in g.locator('aside button:visible').all_inner_texts()])
-    tap(9.5,.5); [tap(x+.5,9.5) for x in range(6)]; print('destroyers placed by tapping:',sum(q['y']==9 for q in S()['setup']))
+    tap(9.5,1.5); [tap(x+.5,9.5) for x in range(6)]; print('destroyers placed by tapping:',sum(q['y']==9 for q in S()['setup']))
     cdp=g.context.new_cdp_session(g); T=lambda t,pts:cdp.send('Input.dispatchTouchEvent',{'type':t,'touchPoints':[{'x':x,'y':y,'id':i} for i,(x,y) in enumerate(pts)]})
     def swipe(a,z): T('touchStart',[a]); [T('touchMove',[(a[0]+(z[0]-a[0])*i/8,a[1])]) for i in range(1,9)]; T('touchEnd',[]); g.wait_for_timeout(350)
     isopen=lambda:g.evaluate("document.querySelector('aside').classList.contains('open')")

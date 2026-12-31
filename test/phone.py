@@ -11,7 +11,7 @@ with sync_playwright() as p:
     tap=lambda x,y:(g.touchscreen.tap(*pos(x,y)),g.wait_for_timeout(60))
     S=lambda:json.loads(g.evaluate("localStorage.getItem('sb-game')"))
     g.screenshot(path='/tmp/m1.png')
-    tap(2.5,.5); [tap(x+.5,10.5) for x in range(6)]; print('six cruisers placed by tapping:',sum(q['y']==10 for q in S()['setup']))
+    tap(2.5,1.5); [tap(x+.5,10.5) for x in range(6)]; print('six cruisers placed by tapping:',sum(q['y']==10 for q in S()['setup']))
     g.locator('#acts button',has_text='Place the rest').tap(); g.locator('#acts button',has_text='Start game').tap(); g.wait_for_timeout(1500)
     while g.inner_text('#sHead')!='Your turn': g.wait_for_timeout(200)
     print('page fits:',g.evaluate('[document.documentElement.scrollWidth,document.documentElement.scrollHeight,innerHeight]'))

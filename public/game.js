@@ -248,13 +248,15 @@
   }
 
   /* ---------- input ---------- */
-  /* Setup: rows 0-3 are the tray, rows 8-11 are the player's own. */
-  const placed = p => p.y >= 8, HOME = ['BB,BB,CR,CR,CR,CR,CR,CR,,DD,DD,DD,DD,DD,DD', 'FR,FR,FR,FR,FR,FR,,TB,TB,TB,TB,TB,TB', 'MS,MS,MS,MS,MS,MS,,SB,SB,SB,SB,SB,SB', 'F,F,,A,T,T,T,T,,M,M,M,M,M,M'].flatMap((r, y) => r.split(',').map((t, x) => ({ t, x, y }))).filter(c => c.t);
+  /* Setup: rows 0-3 are the tray, rows 8-11 are the player's own. On touchscreens the tray sits one row lower:
+     Android opens its own menu when a swipe starts at the top edge, and a page can't prevent that. */
+  const TRAY = matchMedia('(pointer:coarse)').matches ? 1 : 0;
+  const placed = p => p.y >= 8, HOME = ['BB,BB,CR,CR,CR,CR,CR,CR,,DD,DD,DD,DD,DD,DD', 'FR,FR,FR,FR,FR,FR,,TB,TB,TB,TB,TB,TB', 'MS,MS,MS,MS,MS,MS,,SB,SB,SB,SB,SB,SB', 'F,F,,A,T,T,T,T,,M,M,M,M,M,M'].flatMap((r, y) => r.split(',').map((t, x) => ({ t, x, y: y + TRAY }))).filter(c => c.t);
   const at2 = (x, y) => setup.find(p => p.x === x && p.y === y);
   const toTray = p => Object.assign(p, (({ x, y }) => ({ x, y }))(HOME.find(c => c.t === p.t && !at2(c.x, c.y))));
   function hints(left) {
     if ($('h1')) { $('h1').hidden = !left; return; }
-    [['h1', 4, 'Tray: your pieces'], ['h2', 7, 'Place your fleet below']].forEach(([id, y, t]) => { const d = document.createElement('div'); d.id = id; d.className = 'hint'; d.textContent = t; d.style.top = (y + .28) * 100 / 12 + '%'; sea.append(d); });
+    [['h1', 4 + TRAY, 'Tray: your pieces'], ['h2', 7, 'Place your fleet below']].forEach(([id, y, t]) => { const d = document.createElement('div'); d.id = id; d.className = 'hint'; d.textContent = t; d.style.top = (y + .28) * 100 / 12 + '%'; sea.append(d); });
     $('h1').hidden = !left;
   }
   function drop(s, x, y, dragged) {                                // put piece s on a square
@@ -401,7 +403,7 @@
   });
 
   /* ---------- games ---------- */
-  const useSetup = list => { sel = null; setup = list.map((p, i) => ({ id: i, o: ME, t: p.t, x: p.x, y: p.y })); els.forEach(e => e.remove()); els.clear(); save(); refresh(); };
+  const useSetup = list => { sel = null; setup = list.map((p, i) => ({ id: i, o: ME, t: p.t, x: p.x, y: p.y })); const loose = setup.filter(p => !placed(p)); loose.forEach(p => { p.y = -1; }); loose.forEach(toTray); els.forEach(e => e.remove()); els.clear(); save(); refresh(); };
   const newSetup = () => useSetup(HOME);
   function reset() {
     if (room) return goHome();
