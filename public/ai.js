@@ -9,12 +9,12 @@
     worlds: 48, replies: 12, wide: 40, noise: .1, askNoise: 0, forget: 0,     // effort and mistakes
     // strategy weights, found by playing thousands of games against earlier versions and against src/partner.js
     pull: 1.94, danger: 2.01, min: -0.443, tempo: 1.837, info: 1.586, know: 0.297, stale: 0.011, kin: 0.05, kv: 0.555, g2: 0.399, g3: 1.106, soft: 2,
-    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20, keep: 7, spent: 1.2, bold: .85, patient: 70, nerve: .5, wait: 0, hold: 0, line: 6, bb: 10, cr: 7      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch(); keep, spent: submarines, see `worth`; bold, patient, nerve: see danger() and `calm`
+    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20, keep: 7, spent: 1.2, bold: .85, patient: 70, nerve: .5, wait: 0, hold: 0, line: 6, bb: 10, cr: 7, fuse: 1.5, cloak: 2, cast: 1.5, smell: 3, dread: 1, near: .25, leave: .02      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch(); keep, spent: submarines, see `worth`; bold, patient, nerve: see danger() and `calm`
   };
-  const VERSION = 7;                                     // raise by one whenever the computer's play changes: reports are kept per version
+  const VERSION = 8;                                     // raise by one whenever the computer's play changes: reports are kept per version
   const LEVELS = {
-    easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0 },
-    mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4 },
+    easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0, fuse: 0, cloak: 0, cast: 0, smell: 1 },
+    mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4, fuse: .5, cloak: .4, cast: .3, smell: 1.5 },
     hard: { ...BASE }
   };
 
@@ -132,7 +132,8 @@
     /* Mines travel with minesweepers and torpedoes with torpedo boats, and they can only move beside them. So:
        a hidden piece beside such a boat is suspect, also after the boat has been sunk, and
        a hidden piece that moved with nothing beside it that could be its boat is neither a mine nor a torpedo. */
-    const seenAt = {}, widow = {}, loner = new Set(), trips = {}, mate = {};    // trips: how often two pieces moved and stayed side by side
+    const seenAt = {}, widow = {}, loner = new Set(), trips = {}, mate = {}, steps = {};    // trips: how often two pieces moved and stayed side by side
+    const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
     function watch(v) {
       const foe = 1 - v.me, ring = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) === 1, LOAD = { MS: 'M', TB: 'T' };
       const them = v.pieces.filter(p => p.o === foe), was = p => seenAt[p.id] || p, boat = q => !q.t || q.t === 'MS' || q.t === 'TB', hints = {};
@@ -148,6 +149,10 @@
         const load = new Set(widow[p.id]); for (const q of them) if (q.alive && LOAD[q.t] && ring(p, q)) { load.add(LOAD[q.t]); if (paired(p, q)) mate[p.id] = LOAD[q.t]; }
         if (loner.has(p.id)) hints[p.id] = { M: 0, T: 0 }; else if (load.size) hints[p.id] = Object.fromEntries([...load].map(t => [t, L.buddy * (mate[p.id] === t ? L.escort : 1)]));   // travelled with its boat: the most suspicious of all
       }
+      /* A hidden piece that keeps marching forward with nobody beside it may well be a bomb. */
+      const depth = p => foe ? p.y : H - 1 - p.y, busy = p => (steps[p.id] || []).filter(n => n > v.n - 14).length;
+      for (const p of live) if (moved(p)) (steps[p.id] ??= []).push(v.n);
+      for (const p of them) if (p.alive && !p.t && !p.far && depth(p) > 3 && busy(p) > 2 && !them.some(q => q !== p && q.alive && dist(q, p) < 4 && busy(q))) (hints[p.id] ??= {}).A = L.smell;
       for (const p of them) seenAt[p.id] = { x: p.x, y: p.y, alive: p.alive };
       return hints;
     }
@@ -263,7 +268,7 @@
       function lossTo(t, n, id, m) {
         const k = type[id];
         if (k === M || k === T) return t === MS ? MV[k] + 1 : MV[k] - FV[t];
-        if (k === F) return fortVal[me]; if (k === A) return 4;
+        if (k === F) return fortVal[me]; if (k === A) return L.fuse ? -blastValue(pos[id]) : 4;
         let best = 1e9;
         for (let i = 1; i <= m; i++) { const z = cmp(t, n, k, i), x = z > 0 ? MV[k] * i + L.tempo : z === 0 ? MV[k] * i - FV[t] * n : -FV[t]; if (x < best) best = x; }
         return best;
@@ -319,6 +324,29 @@
         return total / dw.length;
       }
 
+      /* ---- bombs ----
+         Ours may be hit by a torpedo, and then it takes our own ships around it along: keep it out of the line of fire and away
+         from good ships. A piece that marches forward alone and fast looks like a bomb, so weaker ships should go along with it, outside the blast.
+         Theirs may go off beside our good ships: the more a hidden piece looks like a bomb, the more distance pays. */
+      const deepIn = c => me ? (c - c % W) / W : H - 1 - (c - c % W) / W, bombs = mine.filter(p => p.t === 'A'), feared = foes.filter(p => (B[p.id].A || 0) > .015);
+      const recent = id => trail.reduce((n, q, i) => n + (q.id === id && i >= trail.length - 7 ? 1 : 0), 0);
+      const flat = (a, b) => Math.abs(a % W - b % W), company = b => mine.filter(q => q.t !== 'A' && q.moved && !q.fly && deepIn(pos[q.id]) >= deepIn(pos[b]) - 1 && flat(pos[q.id], pos[b]) < 6).length;
+      const aimed = new Map(), callers = foes.filter(p => !p.fly && (p.t ? E.isShip(p.t) : p.moved));
+      const aim = u => { let n = aimed.get(u); if (n === undefined) { n = 0; for (const ty of worlds) if (ty[u] === T && NB[pos[u]].some(k => grid[k] >= 0 && isFoe[grid[k]] && ty[grid[k]] === TB)) n++; n /= worlds.length; aimed.set(u, n); } return n; };
+      function fuse() {
+        let sum = 0;
+        for (const b of bombs) {
+          const c = pos[b.id], x = c % W, y = (c - x) / W, cost = -blastValue(c); if (cost <= 0) continue;
+          let q = 0;
+          for (const [dx, dy] of DIRS) for (let i = 1; i < 9 && E.inside(x + dx * i, y + dy * i); i++) { const u = grid[(y + dy * i) * W + x + dx * i]; if (u < 0) continue; if (isFoe[u]) q += aim(u) * (i < 5 ? 1 : .35); break; }
+          const loud = recent(b.id); sum += cost * L.fuse * (Math.min(1, q) * Math.min(1, .3 + .2 * loud) + (deepIn(c) > 3 && loud ? .02 * loud : 0)
+            + (deepIn(c) < 4 ? L.leave : 0) + L.near * .6 ** Math.max(0, callers.reduce((m, p) => Math.min(m, Math.abs(p.x - x) + Math.abs(p.y - y)), 99) - 2));   // a bomb still at home when the enemy arrives is the worst of all
+        }
+        for (const p of feared) { const e = blastValue(pos[p.id]); if (e < 0) sum -= e * B[p.id].A * L.dread; }
+        return sum;
+      }
+      const fuse0 = L.fuse ? fuse() : 0;
+
       /* ---- where each type wants to go ---- */
       const myForts = mine.filter(p => p.t === 'F'), field = {}, kinds = [...new Set(mine.map(p => type[p.id]))].filter(t => t !== F && t !== M);
       kinds.forEach(t => { field[t] = [1, 2, 3].map(() => new Float64Array(CELLS)); });
@@ -355,7 +383,7 @@
       const calm = v.quiet > L.patient ? Math.max(.08, 1 - (v.quiet - L.patient) / 60) : 1, care = L.danger * Math.max(L.nerve, calm), pull = L.pull / Math.max(.3, calm);
       const base = care ? danger() : 0;
       let best = { sc: (now ? Math.max(0, now.ev) : 0) - L.idle / calm, a: now && now.ev > L.min ? askAct(now) : { k: 'end' } };
-      const close = [best], consider = (sc, a) => { sc += (rnd() - .5) * L.noise; if (L.loose || out) close.push({ sc, a }); if (sc > best.sc) best = { sc, a }; };
+      const close = [best], consider = (sc, a, plan = 0) => { sc += (rnd() - .5) * L.noise; if (L.loose || out) close.push({ sc, a, plan }); if (sc > best.sc) best = { sc, a }; };
       const list = [];
       for (const p of mine) {
         const id = p.id, t = type[id], c0 = pos[id];
@@ -366,6 +394,10 @@
           grid[c0] = -1; grid[c1] = id; pos[id] = c1;
           sc += kin(id, c1) - k0 + mates(id, t, c1) - m0;
           const a = bestAsk(); if (a && a.ev > L.min) sc += a.ev;
+          let plan = L.fuse ? fuse0 - fuse() : 0;
+          if (t === A) { if (deepIn(c1) > 3) plan -= L.cloak * recent(id) / (1 + 2 * company(id)); }
+          else if (t > 2 && t < SHIPS && deepIn(c1) > deepIn(c0)) for (const b of bombs) if (recent(b.id) && deepIn(pos[b.id]) > 2 && flat(pos[b.id], c1) < 6 && deepIn(c1) >= deepIn(pos[b.id]) - 1 && deepIn(c1) < deepIn(pos[b.id]) + 3 && company(b.id) < 3) { plan += L.cast * (p.known ? .3 : 1) * (flat(pos[b.id], c1) > 2 ? 1 : .2); break; }
+          sc += plan;
           grid[c1] = -1; grid[c0] = id; pos[id] = c0;
           if (Math.abs(c.x - p.x) + Math.abs(c.y - p.y) > 1) sc -= .15;
           if (v.n < L.wait) { const d = y => me ? y : H - 1 - y; if (d(c.y) >= L.line && d(c.y) > d(p.y)) sc -= L.hold; }   // let the enemy come first
@@ -375,7 +407,7 @@
             const by = (q, z) => Math.max(Math.abs(q.x - z.x), Math.abs(q.y - z.y)) < 2;
             for (const q of mine) if (q.t === (t === TB ? 'T' : 'M') && !q.fly && by(q, p) && !by(q, c) && !mine.some(z => z !== p && z.t === p.t && by(q, z))) sc -= t === TB ? .6 : .15;
           }
-          list.push({ sc, id, c0, c1, a: { k: 'move', id, x: c.x, y: c.y } });
+          list.push({ sc, plan, id, c0, c1, a: { k: 'move', id, x: c.x, y: c.y } });
         }
         if (t === T) for (const d of E.fireDirs(s, p)) for (let i = 1; i < 12; i++) {
           const x = p.x + DIRS[d][0] * i, y = p.y + DIRS[d][1] * i; if (!E.inside(x, y)) break;
@@ -389,7 +421,7 @@
       list.slice(0, L.wide).forEach(m => {
         let sc = m.sc;
         if (L.danger) { grid[m.c0] = -1; grid[m.c1] = m.id; pos[m.id] = m.c1; sc += (base - danger()) * care; grid[m.c1] = -1; grid[m.c0] = m.id; pos[m.id] = m.c0; }
-        consider(sc, m.a);
+        consider(sc, m.a, m.plan);
       });
       if (out) { out.list = close.sort((a, b) => b.sc - a.sc); return best.a; }
       if (L.loose && best.a.k === 'move') {              // equally good moves: pick any
@@ -481,7 +513,7 @@
   function sscore(o, known) { let e = !S.forts[1 - o] ? 100 : 0; if (!S.forts[o]) e -= 100; for (let q = 0; q < 2; q++) { const l = S.list[q], sg = q === o ? 1 : -1; for (let i = 0; i < S.len[q]; i++) { const id = l[i], t = S.t[id]; e += sg * SV[t] * (S.kn[id] && t < SHIPS ? 1 - known : 1); } } return e; }
 
   function deep(level = 'hard', rnd = Math.random, model = null, o = {}) {
-    const D = { ms: 600, games: 1e9, wide: 8, turns: 16, prior: .5, known: .2, gap: 5, sure: 1, ...o }, me = create(level, rnd, model), clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const D = { ms: 600, games: 1e9, wide: 8, turns: 16, prior: .5, known: .2, gap: 5, sure: 1, plan: .5, ...o }, me = create(level, rnd, model), clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     /* begin() returns the thinking as { step(ms), pick() }, so a page can do it in slices without freezing */
     function begin(v) {
       const out = {}, plain = me.choose(v, out), only = a => ({ done: true, step() { }, pick() { me.note(v, a); return a; } });
@@ -508,7 +540,7 @@
         },
         pick() {                                              // the first choice is only given up for a move that is clearly better
           let best = c[0], bz = 0;
-          for (const x of c.slice(1)) if (x.n > 7) { const m = x.sum / x.n, se = Math.sqrt(Math.max(1e-6, x.sq / x.n - m * m) / x.n), g = m - D.sure * se + D.prior * (x.sc - top); if (g > bz) { bz = g; best = x; } }
+          for (const x of c.slice(1)) if (x.n > 7) { const m = x.sum / x.n, se = Math.sqrt(Math.max(1e-6, x.sq / x.n - m * m) / x.n), g = m - D.sure * se + D.prior * (x.sc - top) + D.plan * ((x.plan || 0) - (c[0].plan || 0)); if (g > bz) { bz = g; best = x; } }
           me.note(v, best.a); return best.a;
         }
       };

@@ -18,6 +18,8 @@ const CHECKS = {
   friendly: 'Hit its own piece with a torpedo',
   wasted: 'Fired a torpedo that hit nothing',
   bomb: 'Set off its bomb and lost more than it destroyed',
+  fuse: 'The player set off its bomb, and it lost more than it destroyed',
+  runner: 'Sent its bomb forward alone, three turns in a row or more',
   shuffle: 'Moved a piece back to where it had just come from',
   skipped: 'Skipped its turn completely'
 };
@@ -34,12 +36,12 @@ const shot = s => s.pieces.filter(p => p.alive).map(p => [p.o, p.t, p.x, p.y, p.
 
 /* Replays one game. Returns { ai, level, over, won, turns, found: [{id, n, at, from, note, board}], losses: {how: count} } */
 function review(rec, me = 1) {
-  const found = [], losses = {}, foe = 1 - me, killedBy = {}, load = {}, close = {}, trail = {}; let last = null, before = null, q0 = null, acted = false, reach = {}, turnEnd = null, n = 1;
+  const found = [], losses = {}, foe = 1 - me, killedBy = {}, load = {}, close = {}, trail = {}; let last = null, before = null, q0 = null, acted = false, reach = {}, turnEnd = null, n = 1, theirTurn = null, run = { id: -1, n: 0 };
   const add = (id, s, at, from, note, board) => found.push({ id, n: s.n, at, from, note, board: board || shot(s) });
   const lose = (how, d) => { const k = how + '|' + d.t; losses[k] = (losses[k] || 0) + 1; };
   const xy = p => [p.x, p.y];
   const end = E.replay(rec, (s, a) => {
-    before = null; if (a.k === 'mode') return;
+    before = null; theirTurn = s.turn === foe || a.k === 'end' ? shot(s) : null; if (a.k === 'mode') return;
     if (s.turn === me && s.phase !== 'answer') {
       const p = s.pieces[a.id];
       if (a.k === 'ask') {
@@ -49,6 +51,9 @@ function review(rec, me = 1) {
         before = { board: shot(s), from: xy(p) }; const t = trail[a.id];
         if (t && t.x === a.x && t.y === a.y && s.n - t.n <= 6 && !t.dead) add('shuffle', s, [a.x, a.y], xy(p), [p.t]);
         trail[a.id] = { x: p.x, y: p.y, n: s.n, dead: false };
+        /* a bomb on its own beyond the home rows, moving turn after turn, gives itself away */
+        const deep = q => me ? q.y : E.H - 1 - q.y; run = p.t === 'A' && run.id === a.id ? { id: a.id, n: run.n + 1 } : { id: p.t === 'A' ? a.id : -1, n: 1 };
+        if (p.t === 'A' && run.n === 3 && deep(a) > 3 && !s.pieces.some(q => q !== p && q.alive && q.o === me && q.moved && deep(q) >= deep(a) - 1 && Math.abs(q.x - a.x) < 6)) add('runner', s, [a.x, a.y], xy(p), []);
         const boat = p.t === 'TB' ? 'T' : p.t === 'MS' ? 'M' : null;
         if (boat) { const mine = E.side(s, me), q = mine.find(q => q.t === boat && !q.fly && beside(q, p) && !beside(q, a) && !mine.some(z => z !== p && z.t === p.t && beside(q, z))); if (q) add('strand', s, xy(q), xy(p), [q.t]); }
       } else if (a.k === 'end') {
@@ -90,6 +95,7 @@ function review(rec, me = 1) {
         for (const d of ours) if (d.t !== 'A') lose(e.o === me ? 'its own bomb' : 'the player’s bomb', d);
         const sum = l => l.reduce((n, d) => n + V[d.t], 0);
         if (e.o === me && !e.asked && !e.chain && sum(ours) > sum(theirs)) add('bomb', s, [e.x, e.y], null, [Math.round(sum(ours)), Math.round(sum(theirs))], before && before.board);
+        else if (e.o === me && (e.asked || e.chain) && theirTurn && sum(ours) > sum(theirs)) add('fuse', s, [e.x, e.y], null, [Math.round(sum(ours)), Math.round(sum(theirs))], theirTurn);
       }
     }
     if (a.k === 'ask' && s.phase === 'answer') q0 = before; else if (a.k === 'answer') q0 = null;
@@ -118,5 +124,5 @@ function tally(book, r) {
   for (const k in r.losses) b.losses[k] = (b.losses[k] || 0) + r.losses[k];
   return book;
 }
-const VERSION = 3;                                          // raise when the checks change: all games are then looked at again
+const VERSION = 4;                                          // raise when the checks change: all games are then looked at again
 module.exports = { VERSION, review, tally, CHECKS, newBook: () => ({ v: VERSION, after: 0, bad: 0, sums: {}, shots: {} }) };
