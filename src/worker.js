@@ -10,7 +10,7 @@ import E from '../public/engine.js';
 import L from './learn.js';
 import R from './review.js';
 import SELF from './baseline.json';
-import { goodEndpoint, newKeys, push } from './push.js';
+import { goodEndpoint, newKeys, push, wording } from './push.js';
 
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';               // no I, L or O: easy to misread
 const CODE = /^[A-HJKMNP-Z]{5}$/, DAY = 864e5, MAX_GAME = 400_000;
@@ -45,6 +45,13 @@ export default {
       if (req.headers.get('upgrade') !== 'websocket') return json({ error: 'websocket only' }, 426);
       return env.ROOMS.get(env.ROOMS.idFromName(room[1])).fetch(req);
     }
+    if (path === '/ru' || path === '/ru/') {                  // the same page with a Russian preview; the texts themselves are in public/text.js
+      if (path === '/ru/') return Response.redirect(url.origin + '/ru', 301);
+      const page = await env.ASSETS.fetch(new Request(url.origin + '/')), RU = { description: 'Спрячьте свой флот, узнайте, что скрывает противник, и уничтожьте оба форта. Играйте с другом или с компьютером, бесплатно и без регистрации.', title: 'Морской бой: сыграем?' };
+      const set = (sel, v) => [sel, { element(e) { e.setAttribute('content', v); } }];
+      return [set('meta[name=description]', RU.description), set('meta[property="og:description"]', RU.description), set('meta[property="og:title"]', RU.title), set('meta[property="og:site_name"]', 'Морской бой'), set('meta[property="og:url"]', 'https://sea-battle.app/ru'), set('meta[property="og:image"]', 'https://sea-battle.app/preview-ru.jpg'), set('meta[property="og:image:alt"]', 'Поле с белыми и красными фигурами'),
+        ['html', { element(e) { e.setAttribute('lang', 'ru'); } }], ['title', { element(e) { e.setInnerContent('Морской бой'); } }]].reduce((r, [sel, h]) => r.on(sel, h), new HTMLRewriter()).transform(page);
+    }
     /* notifications: a browser's push address, and the text of its latest one */
     if (path === '/api/push' && req.method === 'GET') return json({ key: await archive().pushKey() });
     if (path === '/api/notice' && req.method === 'GET') return json(device(req) ? await archive().notice(device(req)) : null);
@@ -57,7 +64,7 @@ export default {
         return json({ ok: await env.ROOMS.get(env.ROOMS.idFromName(code)).forget(seat, code) });
       }
       if (m.endpoint !== null && !goodEndpoint(String(m.endpoint), env.TRAIN_SMALL === '1')) return json({ error: 'bad' }, 400);
-      await archive().subscribe(id, m.endpoint); return json({ ok: true });
+      await archive().subscribe(id, m.endpoint, m.lang === 'ru' ? 'ru' : 'en'); return json({ ok: true });
     }
     if (path === '/api/model' && req.method === 'GET') return json(await archive().model() || {}, 200, { 'cache-control': 'public, max-age=300' });
     if (path === '/api/game' && req.method === 'POST') {     // a finished game against the computer
@@ -95,6 +102,7 @@ export class Archive extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, at INTEGER, info TEXT, room TEXT)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS seats (device TEXT, code TEXT, seat INTEGER, PRIMARY KEY (device, code))');
     this.sql.exec('CREATE TABLE IF NOT EXISTS pushes (device TEXT PRIMARY KEY, endpoint TEXT, notice TEXT)');
+    try { this.sql.exec("ALTER TABLE pushes ADD COLUMN lang TEXT DEFAULT 'en'"); } catch { /* already there */ }
     this.sql.exec('CREATE TABLE IF NOT EXISTS models (version INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, model TEXT)');
   }
   add(kind, game) {
@@ -120,12 +128,13 @@ export class Archive extends DurableObject {
   /* notifications */
   keys() { return this.pk ??= (async () => { let k = await this.ctx.storage.get('pushKeys'); if (!k) { k = await newKeys(); await this.ctx.storage.put('pushKeys', k); } return k; })(); }
   async pushKey() { return (await this.keys()).pub; }              // the public half
-  subscribe(id, endpoint) { if (!endpoint) { this.sql.exec('DELETE FROM pushes WHERE device = ?', id); return; } this.sql.exec('DELETE FROM pushes WHERE endpoint = ? AND device <> ?', endpoint, id); this.sql.exec('INSERT INTO pushes (device, endpoint) VALUES (?, ?) ON CONFLICT (device) DO UPDATE SET endpoint = excluded.endpoint', id, endpoint); }
+  subscribe(id, endpoint, lang) { if (!endpoint) { this.sql.exec('DELETE FROM pushes WHERE device = ?', id); return; } this.sql.exec('DELETE FROM pushes WHERE endpoint = ? AND device <> ?', endpoint, id); this.sql.exec('INSERT INTO pushes (device, endpoint, lang) VALUES (?, ?, ?) ON CONFLICT (device) DO UPDATE SET endpoint = excluded.endpoint, lang = excluded.lang', id, endpoint, lang); }
   notice(id) { const t = this.sql.exec('SELECT notice FROM pushes WHERE device = ?', id).toArray()[0]?.notice; return t ? JSON.parse(t) : null; }
-  async notify(code, seat, title, body) {
-    const to = this.sql.exec('SELECT p.device, p.endpoint FROM pushes p JOIN seats s ON s.device = p.device WHERE s.code = ? AND s.seat = ? LIMIT 10', code, seat).toArray(); if (!to.length) return;
+  async notify(code, seat, kind, who) {
+    const to = this.sql.exec('SELECT p.device, p.endpoint, p.lang FROM pushes p JOIN seats s ON s.device = p.device WHERE s.code = ? AND s.seat = ? LIMIT 10', code, seat).toArray(); if (!to.length) return;
     const keys = await this.keys();
     for (const t of to) {
+      const [title, body] = wording(t.lang, kind, who);
       this.sql.exec('UPDATE pushes SET notice = ? WHERE device = ?', JSON.stringify({ code, title, body }), t.device);
       try { if (!await push(keys, t.endpoint, code)) this.sql.exec('DELETE FROM pushes WHERE device = ? AND endpoint = ?', t.device, t.endpoint); } catch (e) { console.error('push failed', e); }
     }
@@ -186,14 +195,14 @@ export class Room extends DurableObject {
   lobby(seat) { return { t: 'room', name: this.name(1 - seat), fleet: this.fleet(seat), code: this.r.code, friend: this.seats(1 - seat).length > 0, joined: !!this.r.tokens[1 - seat], ready: !!this.r.ready[seat], friendReady: !!this.r.ready[1 - seat], live: this.live(), key: this.r.tokens[seat], copyAsk: this.live() && this.r.copyAsk === 1 - seat, copyOk: !!this.r.copyOk?.[seat], freeAt: this.freeAt(1 - seat), freed: this.r.freed || null }; }
   name(seat) { return this.r.names?.[seat] || ''; }
   /* A notification for a player who isn't looking at the game: no page open, or only in the background. */
-  nudge(seat, title, body) {
+  nudge(seat, kind) {                                         // kinds and their texts: src/push.js
     if (this.seats(seat).some(ws => !ws.deserializeAttachment().away)) return;
-    this.ctx.waitUntil(this.archive().notify(this.r.code, seat, title, body).catch(e => console.error('notify failed', e)));
+    this.ctx.waitUntil(this.archive().notify(this.r.code, seat, kind, this.name(1 - seat)).catch(e => console.error('notify failed', e)));
   }
-  nudgeTurn(seat, text = '') {                                // after the other player did something
-    const s = this.r.state, who = this.name(1 - seat) || 'Your friend';
-    if (s.winner !== null) return this.nudge(seat, s.winner === 'draw' ? 'It’s a draw' : s.winner === seat ? 'You won!' : who + ' won', 'The game is over.');
-    if (this.live() && E.actor(s) === seat) this.nudge(seat, s.phase === 'answer' ? `${who} asks: “Who are you?”` : 'Your turn', text || (s.phase === 'answer' ? 'Choose how to answer.' : `${who} has played.`));
+  nudgeTurn(seat, kind = 'turn') {                            // after the other player did something
+    const s = this.r.state;
+    if (s.winner !== null) return this.nudge(seat, s.winner === 'draw' ? 'draw' : s.winner === seat ? 'won' : 'lost');
+    if (this.live() && E.actor(s) === seat) this.nudge(seat, s.phase === 'answer' ? 'ask' : kind);
   }
   /* Take the room off a player's list. Not while a game is running; a room nobody is left in goes at once. */
   async forget(seat, code) {
@@ -220,7 +229,7 @@ export class Room extends DurableObject {
       if (seat < 0) { seat = r.tokens.indexOf(null); if (seat < 0) return ws.close(4001, 'full'); r.tokens[seat] = newKey(); joined = !!r.tokens[1 - seat]; }
       ws.serializeAttachment({ id, seat, away: m.away === true }); if (typeof m.name === 'string') (r.names ??= [null, null])[seat] = nameOf(m.name); (r.seen ??= [0, 0])[seat] = Date.now(); if (id) await this.archive().sit(id, r.code, seat); await this.save();
       for (const s of [0, 1]) this.tell(s, this.lobby(s));
-      if (joined) { if (r.state) this.nudgeTurn(1 - seat, `${this.name(seat) || 'Your friend'} has joined.`); else this.nudge(1 - seat, `${this.name(seat) || 'Your friend'} has joined your room`, r.ready[1 - seat] ? 'Your fleet is ready. Now they are placing theirs.' : 'Place your fleet to start.'); }
+      if (joined) { if (r.state) this.nudgeTurn(1 - seat, 'back'); else this.nudge(1 - seat, r.ready[1 - seat] ? 'joinedReady' : 'joined'); }
       const only = r.state && E.onlyAnswer(r.state);           // left open before questions were answered automatically, or in a copied game
       if (only) { const ev = E.apply(r.state, only); r.rec.acts.push(only); await this.finish(); await this.save(); this.tell(1 - seat, { t: 'events', ev: seat ? E.viewEvents(ev, 0) : E.flipEvents(E.viewEvents(ev, 1)), view: this.view(1 - seat) }); }
       if (r.state) ws.send(JSON.stringify({ t: 'sync', view: this.view(seat), ...this.story(seat) }));
@@ -245,8 +254,8 @@ export class Room extends DurableObject {
         r.rec = E.record(r.state, 'pvp', {}); r.saved = false; r.ready = [null, null]; r.copyAsk = null; r.copyOk = [false, false];
         await this.save();
         for (const s of [0, 1]) this.tell(s, { t: 'start', view: this.view(s) });
-        const who = this.name(seat) || 'Your friend'; this.nudge(1 - seat, 'The game has started', first === 1 - seat ? `${who} is ready. You go first.` : `${who} is ready and goes first.`);
-      } else { await this.save(); for (const s of [0, 1]) this.tell(s, this.lobby(s)); if (list) this.nudge(1 - seat, `${this.name(seat) || 'Your friend'} is ready`, 'Place your fleet to start the game.'); }
+        this.nudge(1 - seat, first === 1 - seat ? 'first' : 'second');
+      } else { await this.save(); for (const s of [0, 1]) this.tell(s, this.lobby(s)); if (list) this.nudge(1 - seat, 'ready'); }
       return;
     }
     if (m.t === 'act' && r.state) {

@@ -2,7 +2,7 @@
   "name": "sea-battle",
   "main": "src/worker.js",
   "compatibility_date": "2026-01-01",
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/ru", "/ru/"] },
   "durable_objects": {
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },

@@ -16,3 +16,6 @@ To run it on your computer: `npm install`, then `npm run dev`. A file called `.d
 
 ## Notifications
 `src/push.js` and `public/sw.js`: a push without content wakes the browser, which fetches its text from `/api/notice`. The signing key is made and kept on the server (Archive). Test: `test/notify.py`. Fonts in `public/fonts` are under the SIL Open Font License.
+
+## Languages
+`public/text.js`: English sentences in the code are the keys of the Russian list; sentences about pieces are built per language. `/ru` is the same page with a Russian link preview. Tests: `test/text.js`, `test/languages.py`.

@@ -9,7 +9,7 @@
 <meta property="og:type" content="website"><meta property="og:site_name" content="Sea Battle"><meta property="og:title" content="Sea Battle: play a friend"><meta property="og:description" content="Hide your fleet, find out what the enemy is hiding, and destroy both forts. Free and without an account.">
 <meta property="og:url" content="https://sea-battle.app/"><meta property="og:image" content="https://sea-battle.app/preview.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A sea board with white and red game pieces"><meta name="twitter:card" content="summary_large_image">
 <style>
-@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-400.woff2) format('woff2')}@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(fonts/barlow-500.woff2) format('woff2')}@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-600.woff2) format('woff2')}@font-face{font-family:Barlow;font-weight:700;font-display:swap;src:url(fonts/barlow-700.woff2) format('woff2')}@font-face{font-family:"Saira Stencil One";font-display:swap;src:url(fonts/saira-stencil-one.woff2) format('woff2')}
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-400.woff2) format('woff2');unicode-range:U+0-3FF,U+1E00-FFFF}@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(fonts/barlow-500.woff2) format('woff2');unicode-range:U+0-3FF,U+1E00-FFFF}@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-600.woff2) format('woff2');unicode-range:U+0-3FF,U+1E00-FFFF}@font-face{font-family:Barlow;font-weight:700;font-display:swap;src:url(fonts/barlow-700.woff2) format('woff2');unicode-range:U+0-3FF,U+1E00-FFFF}@font-face{font-family:"Saira Stencil One";font-display:swap;src:url(fonts/saira-stencil-one.woff2) format('woff2');unicode-range:U+0-3FF,U+1E00-FFFF}@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/cyrillic-400.woff2) format('woff2');unicode-range:U+0400-04FF}@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(fonts/cyrillic-500.woff2) format('woff2');unicode-range:U+0400-04FF}@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/cyrillic-600.woff2) format('woff2');unicode-range:U+0400-04FF}@font-face{font-family:Barlow;font-weight:700;font-display:swap;src:url(fonts/cyrillic-700.woff2) format('woff2');unicode-range:U+0400-04FF}@font-face{font-family:"Saira Stencil One";font-display:swap;src:url(fonts/cyrillic-heading.woff2) format('woff2');unicode-range:U+0400-04FF}
 :root{--page:#0a3a46;--deep:#072d37;--sea:#1c7d90;--sea2:#2a93a4;--line:#ffffff2e;--ink:#08303a;--white:#fff;--soft:#c3dfe4;--red:#d2322b;--red2:#a3211d;--yellow:#ffd53d}
 /* one colour per ship, strongest first: red, orange, yellow, green, blue, indigo, violet */
 .t-BB{--k:#b3161b}.t-CR{--k:#d05a00}.t-DD{--k:#a67c00}.t-FR{--k:#1d7a2f}.t-TB{--k:#0b67b8}.t-MS{--k:#352f94}.t-SB{--k:#8f2590}
@@ -96,8 +96,8 @@ aside{display:grid;gap:18px}#drawer{display:contents}#dText,#extra,#pick,#bMore,
 .join{display:flex;gap:8px;flex:1 1 210px}.join input{flex:1;width:120px;font:600 16px Barlow,system-ui,sans-serif;text-transform:uppercase;background:var(--page);color:#fff;border:2px solid var(--soft);border-radius:6px;padding:8px 10px;min-height:44px}.join input::placeholder{text-transform:none;color:var(--soft)}#roomCode{letter-spacing:.12em;font-size:20px;color:var(--yellow)}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
 </style>
-<div id="start" hidden><h2>Sea Battle</h2><div class="fleetrow"></div><button id="bPlay" class="go">Play</button><p id="startTip" hidden></p></div>
-<header><h1>Sea Battle</h1><button id="bFriends" hidden>Friends</button><button id="bRules">Rules</button><button id="bNew">New game</button></header>
+<div id="start" hidden><h2>Sea Battle</h2><div class="fleetrow"></div><button id="bPlay" class="go">Play</button><button class="lang"></button><p id="startTip" hidden></p></div>
+<header><h1>Sea Battle</h1><button id="bFriends" hidden>Friends</button><button id="bRules">Rules</button><button id="bNew">New game</button><button class="lang"></button></header>
 <main>
 <div id="deck"><div id="view"><div id="sea" tabindex="0" role="application" aria-label="Sea board, 15 by 12. Use the arrow keys to move the cursor and Enter to select."></div></div><button id="bZoom" aria-pressed="false">Zoom in</button></div>
 <aside>
@@ -136,7 +136,7 @@ dialog button{color:var(--ink);border-color:var(--ink)}
 #friends .go{color:var(--ink)}#games li div{display:flex;gap:8px;flex:none;flex-wrap:wrap;justify-content:flex-end}#name{width:100%;font:600 16px Barlow,system-ui,sans-serif;border:2px solid var(--ink);border-radius:6px;padding:8px 10px;min-height:44px;background:#fff;color:var(--ink)}#bell p{margin:0 0 8px}#join{display:flex;gap:8px;margin-top:10px}#code{flex:1;font:600 16px Barlow,system-ui,sans-serif;border:2px solid var(--ink);border-radius:6px;padding:8px 10px;min-height:44px}#code::placeholder{text-transform:none}
 #invite{width:100%}#friendNote{color:var(--red2);font-weight:600}#friendNote:empty{display:none}
 label.opt{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}label.opt input{width:22px;height:22px;accent-color:var(--ink)}
-#room{background:var(--deep);border-radius:8px;padding:4px 16px}#room summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}#room summary::after{content:"Save or return";margin-left:auto;color:var(--soft);font-weight:500}#room p{margin:0 0 10px;font-size:15px;color:var(--soft)}#room button{margin:0 8px 12px 0}
+#room{background:var(--deep);border-radius:8px;padding:4px 16px}#room summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}#room summary::after{content:attr(data-more);margin-left:auto;color:var(--soft);font-weight:500}#room p{margin:0 0 10px;font-size:15px;color:var(--soft)}#room button{margin:0 8px 12px 0}
 .in{padding-bottom:max(28px,env(safe-area-inset-bottom))}
 
 /* phones held upright, and narrow windows: board edge to edge, controls under the thumb, everything on one screen */
@@ -184,6 +184,8 @@ html.rot{--W:100dvh;--H:100vw;--sl:env(safe-area-inset-top);--sr:env(safe-area-i
  #log{flex:none;height:84px;border-radius:8px}#fleet{border-radius:8px}#room{border-radius:8px;flex:none}
  #pop{top:8px!important;bottom:auto;left:auto!important;right:calc(98px + var(--sr));width:min(290px,calc(var(--W)*.44));max-height:calc(var(--H) - 16px);overflow-y:auto;border-radius:12px}#pop.left{right:auto;left:calc(8px + var(--sl))!important}#pop p{font-size:16px;margin-bottom:4px}#pop button{min-height:46px;margin-top:6px;padding:6px 12px}
 }
+html.wide:lang(ru) #stat h2{font-size:13px}html.wide:lang(ru) #acts button{font-size:13px;padding:4px 2px}
+@media(max-width:560px){html:not(.wide) header h1{display:none}html:not(.wide) header button{flex:1 1 auto;padding:6px 4px}}
 #start{display:none}
 .wide #start:not([hidden]){position:fixed;inset:0;z-index:40;display:grid;place-content:center;justify-items:center;gap:14px;padding:16px;text-align:center;background:linear-gradient(#2e9aab,#125565)}
 #start h2{font-size:52px}#start .fleetrow{display:flex;gap:10px}#start .fleetrow .chip{width:64px;height:42px;border-radius:7px;box-shadow:0 3px 0 #0004}#start .fleetrow svg{width:54px}
@@ -222,8 +224,8 @@ html.rot{--W:100dvh;--H:100vw;--sl:env(safe-area-inset-top);--sr:env(safe-area-i
 </div></dialog>
 <dialog id="rules" aria-labelledby="rT"><div class="in">
 <div class="top"><h2 id="rT">Rules</h2><button id="bClose">Close</button></div>
-<label class="opt"><input type="checkbox" id="confirm"> Ask me to confirm every move, question and skipped turn</label>
-<label class="opt" id="uprightOpt"><input type="checkbox" id="upright"> Let me play with the phone upright</label>
+<label class="opt"><input type="checkbox" id="confirm"><span>Ask me to confirm every move, question and skipped turn</span></label>
+<label class="opt" id="uprightOpt"><input type="checkbox" id="upright"><span>Let me play with the phone upright</span></label>
 <p><strong>Destroy both enemy forts to win.</strong> There is no other way to win. You can't see what the enemy pieces are until you ask them.</p>
 <h3>First, set up your fleet</h3>
 <ul><li>Both players start by placing all 51 pieces on the four rows nearest to them, wherever they like. Your opponent can't see what you put where.</li>
@@ -267,5 +269,5 @@ html.rot{--W:100dvh;--H:100vw;--sl:env(safe-area-inset-top);--sr:env(safe-area-i
 <symbol id="M" viewBox="0 0 48 30"><circle cx="24" cy="16" r="8.500" fill="currentColor"/><path stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M24 3v26M11 16h26M15 7l18 18M33 7L15 25"/></symbol>
 </defs></svg>
 
-<script src="engine.js"></script><script src="ai.js"></script><script src="game.js"></script>
+<script src="engine.js"></script><script src="ai.js"></script><script src="text.js"></script><script src="game.js"></script>
 </body></html>

@@ -18,3 +18,12 @@ export async function push(keys, endpoint, topic) {               // true: keep 
   if (!r.ok) console.error('push', r.status, (await r.text()).slice(0, 200));
   return r.status !== 404 && r.status !== 410;
 }
+
+/* The texts, in the language of the device they go to. who: the other player's name, if they gave one. */
+const SAY = {
+  en: w => (w = w || 'Your friend', { draw: ['It’s a draw', 'The game is over.'], won: ['You won!', 'The game is over.'], lost: [w + ' won', 'The game is over.'], ask: [`${w} asks: “Who are you?”`, 'Choose how to answer.'], turn: ['Your turn', `${w} has played.`], back: ['Your turn', `${w} has joined.`],
+    joined: [`${w} has joined your room`, 'Place your fleet to start.'], joinedReady: [`${w} has joined your room`, 'Your fleet is ready. Now they are placing theirs.'], first: ['The game has started', `${w} is ready. You go first.`], second: ['The game has started', `${w} is ready and goes first.`], ready: [`${w} is ready`, 'Place your fleet to start the game.'] }),
+  ru: w => (w = w || 'Ваш друг', { draw: ['Ничья', 'Игра окончена.'], won: ['Вы победили!', 'Игра окончена.'], lost: [`Победитель: ${w}`, 'Игра окончена.'], ask: [`${w} спрашивает: «Кто вы?»`, 'Выберите ответ.'], turn: ['Ваш ход', `${w} ждёт вашего хода.`], back: ['Ваш ход', `${w} снова в игре.`],
+    joined: [`${w} уже в вашей комнате`, 'Расставьте флот, чтобы начать.'], joinedReady: [`${w} уже в вашей комнате`, 'Ваш флот готов. Ждём, пока соперник расставит свой.'], first: ['Игра началась', `Флот соперника готов. Первый ход ваш.`], second: ['Игра началась', `Первым ходит соперник. ${w} уже в игре.`], ready: [`${w} ждёт начала игры`, 'Флот соперника готов. Расставьте свой, чтобы начать.'] })
+};
+export const wording = (lang, kind, who) => (SAY[lang] || SAY.en)(who)[kind];
