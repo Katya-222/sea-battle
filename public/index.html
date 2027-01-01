@@ -72,6 +72,9 @@ main{display:grid;grid-template-columns:auto minmax(0,360px);justify-content:cen
 @media(hover:hover){.mk.shot:hover svg{background:#e5473f}}
 .mk.hov{z-index:7;border-radius:calc(var(--c)*.13);background:#ffd53d66;box-shadow:inset 0 0 0 3px var(--yellow)}
 .mk.cur{outline:3px dashed var(--white);outline-offset:-3px;z-index:6}
+.mk.new{z-index:6}.mk.new::before{content:"";position:absolute;inset:calc(var(--c)*.02);border:max(2px,calc(var(--c)*.06)) solid #fff;border-radius:calc(var(--c)*.15);box-shadow:0 0 0 2px var(--ink)}
+.mk.lost::before,.mk.lost::after{content:"";position:absolute;left:50%;top:50%;width:calc(var(--c)*.5);height:max(2px,calc(var(--c)*.07));background:#ffffffb8;transform:translate(-50%,-50%) rotate(45deg)}.mk.lost::after{transform:translate(-50%,-50%) rotate(-45deg)}
+.pc em{position:absolute;left:calc(var(--c)*.03);bottom:calc(var(--c)*.05);width:max(11px,calc(var(--c)*.3));aspect-ratio:1;border-radius:50%;background:var(--red) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M12 6C7 6 4 9.500 2.500 12 4 14.500 7 18 12 18s8-3.500 9.500-6C20 9.500 17 6 12 6z'/%3E%3Ccircle cx='12' cy='12' r='3.600' fill='%23b0201b'/%3E%3C/svg%3E") center/100%}
 .mk.was{background:#ffffff30;z-index:1}
 .boom{position:absolute;border-radius:50%;background:radial-gradient(#fff,var(--yellow) 35%,var(--red) 65%,transparent 71%);z-index:7;pointer-events:none;animation:boom 1s forwards}
 @keyframes boom{0%{transform:scale(.1)}50%{transform:scale(1.1);opacity:1}100%{transform:scale(1.25);opacity:0}}
@@ -231,15 +234,16 @@ html.rot{--W:100dvh;--H:100vw;--sl:env(safe-area-inset-top);--sr:env(safe-area-i
 <ul><li>One ship always does the asking. If ships of the same type touch it side to side, they back it up, to a group of three at most. You don't announce the group.</li>
 <li>If the enemy is stronger, you lose only the ship that asked. If both groups are equal, both are removed.</li>
 <li>Two ships beat one ship that is one rank higher.</li><li>Three ships beat one ship that is two ranks higher.</li><li>Two ships beat three ships that are one rank lower.</li>
-<li>When one of your grouped ships is asked, you choose to answer as one, two or three ships. Only the ships you name are at stake.</li></ul>
+<li>When one of your grouped ships is asked, you choose to answer as one, two or three ships. If there are several ships you could name with it, you also choose which. They have to touch side to side. Only the ships you name are at stake.</li></ul>
 <h3>Special pieces</h3>
 <ul><li><strong>Fort:</strong> never moves. Any ship that asks it destroys it.</li>
 <li><strong>Mine:</strong> destroys the ship that asks it, along with itself. Minesweepers remove it safely. It moves one square at a time, only while it is on one of the eight squares around a minesweeper, and only to another square around that same minesweeper. If the minesweeper leaves, the mine stays put until one comes back beside it.</li>
-<li><strong>Torpedo:</strong> moves like a mine, but around a torpedo boat. When its side touches one, you can fire it up to four squares in a straight line as your move: select it, then choose a red arrow. If it hits nothing, it runs four more squares at the start of each of your turns. It destroys the first piece it meets, yours included, and itself. If asked, it explodes like a mine, and minesweepers remove it safely. Once it is running, it can't be asked.</li>
+<li><strong>Torpedo:</strong> moves like a mine, but around a torpedo boat. When its side touches one, you can fire it up to four squares in a straight line as your move: select it, then choose a red arrow. If it hits nothing, it runs four more squares at the start of each of your turns, but not when a successful question gives you an extra turn. It destroys the first piece it meets, yours included, and itself. If asked, it explodes like a mine, and minesweepers remove it safely. Once it is running, it can't be asked.</li>
 <li><strong>Atomic bomb:</strong> destroys everything in a 5×5 square, yours included. It explodes if it is asked, hit by a torpedo or caught in the other bomb’s blast. You can also set it off as your move.</li></ul>
 <p>Only ships can ask.</p>
 <h3>On the board</h3>
-<p>Each ship picture has its own colour, in rainbow order from the strongest (red battleship) to the weakest (violet submarine). The numbers show the same ranks. Hidden enemy pieces are solid red, and revealed ones have a red edge. A filled diamond on an enemy tile means that piece has moved, so it can't be a fort. Enemy pieces that have named themselves stay face up.</p>
+<p>Each ship picture has its own colour, in rainbow order from the strongest (red battleship) to the weakest (violet submarine). The numbers show the same ranks. Hidden enemy pieces are solid red, and revealed ones have a red edge. A filled diamond on an enemy tile means that piece has moved, so it can't be a fort. Enemy pieces that have named themselves stay face up. A small red eye on one of your own pieces means the enemy has seen what it is.</p>
+<p>When you come back to a friend game, white frames show what has moved since your last move, and crosses show where pieces were lost.</p>
 </div></dialog>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>

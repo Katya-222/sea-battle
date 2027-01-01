@@ -155,7 +155,7 @@ export class Room extends DurableObject {
   fleet(seat) { const l = this.r.ready[seat]; return l && seat ? l.map(p => ({ t: p.t, x: E.W - 1 - p.x, y: E.H - 1 - p.y })) : l; }   // a player's own fleet, as they placed it
   lobby(seat) { return { t: 'room', fleet: this.fleet(seat), code: this.r.code, friend: this.seats(1 - seat).length > 0, joined: !!this.r.tokens[1 - seat], ready: !!this.r.ready[seat], friendReady: !!this.r.ready[1 - seat], live: this.live(), key: this.r.tokens[seat], copyAsk: this.live() && this.r.copyAsk === 1 - seat, copyOk: !!this.r.copyOk?.[seat], freeAt: this.freeAt(1 - seat), freed: this.r.freed || null }; }
   freeAt(seat) { return this.r.tokens[seat] ? (this.r.seen?.[seat] || 0) + (this.env.TRAIN_SMALL === '1' ? 1500 : 2 * DAY) : 0; }   // a friend's place can be freed after two days away
-  story(seat) { try { return E.rebuild(this.r.rec, undefined, seat).story.slice(-60); } catch { return []; } }
+  story(seat) { try { const { story, since } = E.rebuild(this.r.rec, undefined, seat); return { story: story.slice(-60), since: since.slice(-60) }; } catch { return { story: [], since: [] }; } }
   view(seat) { const v = E.view(this.r.state, seat); return seat ? E.flipView(v) : v; }   // both players sit at the bottom
 
   async webSocketMessage(ws, text) {
@@ -171,7 +171,7 @@ export class Room extends DurableObject {
       for (const s of [0, 1]) this.tell(s, this.lobby(s));
       const only = r.state && E.onlyAnswer(r.state);           // left open before questions were answered automatically, or in a copied game
       if (only) { const ev = E.apply(r.state, only); r.rec.acts.push(only); await this.finish(); await this.save(); this.tell(1 - seat, { t: 'events', ev: seat ? E.viewEvents(ev, 0) : E.flipEvents(E.viewEvents(ev, 1)), view: this.view(1 - seat) }); }
-      if (r.state) ws.send(JSON.stringify({ t: 'sync', view: this.view(seat), story: this.story(seat) }));
+      if (r.state) ws.send(JSON.stringify({ t: 'sync', view: this.view(seat), ...this.story(seat) }));
       return;
     }
     const seat = ws.deserializeAttachment()?.seat; if (seat !== 0 && seat !== 1) return;
@@ -196,6 +196,7 @@ export class Room extends DurableObject {
     }
     if (m.t === 'act' && r.state) {
       let a = {}; for (const k of ['id', 'x', 'y', 'dir', 'target', 'n']) if (Number.isInteger(m.a?.[k])) a[k] = m.a[k];
+      if (Array.isArray(m.a?.with)) a.with = m.a.with.slice(0, 3).filter(Number.isInteger);
       a.k = String(m.a?.k); if (seat) a = E.flipAction(a);
       let ev; const before = structuredClone(r.state);
       try { if (E.actor(r.state) !== seat) throw new Error('not your turn'); ev = E.apply(r.state, a); }

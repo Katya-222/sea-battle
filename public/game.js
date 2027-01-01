@@ -99,6 +99,7 @@
   let server = false, model = null, room = null;                  // room: the OnlineMatch, also while setting up
   let mode = 'setup', setup = [], match = null, log = [], sel = null, busy = false, cur = null, els = new Map(), last = null;
   let level = store.get('sb-level') || 'mid', sure = 0, pend = null, touch = false;
+  let naming = null, news = null;                                // ships being chosen for an answer; what the friend did while this player was away
 
   /* ---------- drawing ---------- */
   const at = (el, x, y) => { el.style.setProperty('--x', x); el.style.setProperty('--y', y); };
@@ -112,19 +113,24 @@
       face(el, p); at(el, p.x, p.y);
       el.classList.toggle('sel', sel === p.id);
       el.classList.toggle('tgt', !!opt.targets && opt.targets.has(p.id));
+      if (opt.named || !$('pop')) el.classList.toggle('grp', !!opt.named && opt.named.includes(p.id));
     }
     for (const [id, el] of els) if (!alive.has(id) && !el.dying) { el.remove(); els.delete(id); }
   }
   function face(el, p) {
-    const k = p.o + (p.t || '?') + (p.moved ? 'm' : '') + (p.fly || '');
+    const seen = p.o === ME && p.known && !p.fly, k = p.o + (p.t || '?') + (p.moved ? 'm' : '') + (p.fly || '') + (seen ? 'k' : '');
     if (el.k === k) return; el.k = k;
     el.className = 'pc' + (p.o !== ME ? ' foe' : '') + (p.t ? E.isShip(p.t) ? ' ship t-' + p.t : '' : ' hid') + (p.moved ? ' mv' : '') + (p.t === 'F' ? ' fort' : '') + (p.fly ? ' torp' : '');
-    el.innerHTML = `<i>${p.t ? icon(p.t) : ''}${E.isShip(p.t) ? `<b>${E.RANK[p.t] + 1}</b>` : ''}</i>`;
+    el.innerHTML = `<i>${p.t ? icon(p.t) : ''}${E.isShip(p.t) ? `<b>${E.RANK[p.t] + 1}</b>` : ''}${seen ? '<em title="The enemy knows this piece"></em>' : ''}</i>`;
   }
   function marks(cells) {
     sea.querySelectorAll('.mk').forEach(m => m.remove());
     const add = (c, cls) => { const m = document.createElement('div'); m.className = 'mk ' + cls; at(m, c.x, c.y); sea.append(m); };
     if (last) add(last, 'was');
+    if (news && mode === 'play') {
+      const ps = match.view().pieces; news.from.forEach(c => add(c, 'was')); news.lost.forEach(c => add(c, 'lost'));
+      news.ids.forEach(i => ps[i].alive && add(ps[i], 'new'));
+    }
     (cells || []).forEach(c => add(c, 'to')); if (cur) add(cur, 'cur');
   }
   /* Where the fire arrows of torpedo s go: beside it or, if it could also move there, one square further out. A direction
@@ -178,14 +184,14 @@
   const drawer = on => { document.querySelector('aside').classList.toggle('open', on); $('bMore').setAttribute('aria-expanded', on); };
   const dot = () => $('bMore').classList.toggle('dot', $('bFriends').classList.contains('go') || !!(room && (room.info.copyAsk || (mode === 'setup' && !room.info.joined))));
   function status(h, t, acts = []) {
-    document.title = (mode === 'play' && /^(Your turn|“Who)/.test(h) ? '● ' : '') + 'Sea Battle';
+    document.title = (mode === 'play' && /^(Your turn|“Who|Which)/.test(h) ? '● ' : '') + 'Sea Battle';
     $('bNew').textContent = room ? 'Close' : Date.now() - sure < 4000 ? 'Abandon game?' : 'New game'; roomInfo();
     $('sHead').textContent = h; $('sText').textContent = matchMedia('(pointer:coarse)').matches ? t.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap') : t; $('dText').textContent = $('sText').textContent; const extra = b => sideways.matches && b.more; $('acts').replaceChildren(...acts.filter(b => !extra(b))); $('extra').replaceChildren(...acts.filter(extra)); dot();
   }
   const btn = (label, go, cls = '') => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = go; return b; };
   function fleet(v) {
     const left = (o, t) => mode === 'setup' ? setup.filter(p => p.t === t && placed(p) === (o === 1)).length : E.COUNTS[t] - v.pieces.filter(p => p.o === o && !p.alive && p.t === t).length;
-    const setupNow = mode === 'setup'; $('log').hidden = setupNow;
+    const setupNow = mode === 'setup', shown = !$('log').hidden; $('log').hidden = setupNow; if (!setupNow && !shown) $('log').scrollTop = 1e6;
     const heads = $('fleet').tHead.rows[0].cells;
     [heads[0].textContent, heads[1].textContent, heads[2].textContent] = setupNow ? ['Your fleet', 'In tray', 'Placed'] : ['Pieces left', 'You', 'Enemy'];
     const list = setupNow ? setup : v.pieces, pick = !setupNow && v.phase === 'answer' && v.actor === ME ? v.q.target : sel;
@@ -238,7 +244,16 @@
     if (v.phase === 'answer') {
       const d = v.pieces[v.q.target], g = E.defGroup(v, d).slice(0, v.q.max);
       status('“Who are you?”', g.length > 1 ? `${cap(foe())} is asking one of your grouped ships. Choose how many ships to name. Only those are at stake.` : `${cap(foe())} is asking one of your pieces.`);
-      if (!$('pop')) pop(d.x, d.y, 'Answer as:', g.map((_, i) => ({ t: d.t, label: cap(say(d.t, i + 1)), ids: g.slice(0, i + 1).map(p => p.id), go: () => act({ k: 'answer', n: i + 1 }) })));
+      const ways = E.isShip(d.t) ? E.namings(v, d).map(l => l.map(p => p.id)) : [[d.id]], of = n => ways.filter(l => l.length === n);
+      if (naming && naming.target !== d.id) naming = null;
+      if (naming) {                                                // more than one way to name two or three: choose on the board
+        const can = new Set(choices().flat().filter(i => !naming.ids.includes(i)));
+        draw(v.pieces, { targets: can, named: naming.ids });
+        return status(naming.ids.length < 2 ? 'Which second ship?' : 'Which third ship?', `Click a flashing ship to put it at stake too. You are answering as ${say(d.t, naming.n)}.`, [btn('Back', () => { naming = null; refresh(); })]);
+      }
+      if (!$('pop')) pop(d.x, d.y, 'Answer as:', g.map((_, i) => {
+        const l = of(i + 1); return { t: d.t, label: cap(say(d.t, i + 1)) + (l.length > 1 ? '…' : ''), ids: l[0].filter(id => l.every(w => w.includes(id))), go: () => { if (l.length < 2) return act({ k: 'answer', n: i + 1, ...(i ? { with: l[0] } : {}) }); naming = { target: d.id, n: i + 1, ids: [d.id] }; refresh(); } };
+      }));
       return;
     }
     if (v.phase === 'ask') return status('Ask or end turn', 'Click a flashing enemy piece to ask it, or end your turn.', [btn('End turn', () => act({ k: 'end' }), 'go')]);
@@ -250,6 +265,13 @@
     if (s) { text = `${cap(NAME[s.t][0])}: ${TIP[s.t]}`; if (s.fly) text = 'This torpedo is running. It moves by itself.'; else if (s.t !== 'F' && !E.movesFor(v, s).length) text += s.t === 'T' || s.t === 'M' ? ` It can’t move now. ${s.t === 'T' ? 'A torpedo boat' : 'A minesweeper'} has to be on one of the 8 squares around it, with room to move.` : ' It can’t move from here now.'; }
     const fire = shots(v, s); arrows(fire); if (fire.length) text = 'Torpedo: click a red arrow to fire it that way, or a marked square to move it.';
     status('Your turn', text, acts);
+  }
+
+  const choices = () => { const v = match.view(); return E.namings(v, v.pieces[naming.target]).map(l => l.map(p => p.id)).filter(l => l.length === naming.n && naming.ids.every(i => l.includes(i))); };   // answers that still fit
+  function nameShip(id) {
+    const fit = choices().filter(l => l.includes(id)); if (!fit.length || naming.ids.includes(id)) return;
+    naming.ids.push(id); if (fit.length === 1 || naming.ids.length === naming.n) return act({ k: 'answer', n: naming.n, with: fit[0] });
+    refresh();
   }
 
   /* ---------- telling the story ---------- */
@@ -269,7 +291,7 @@
     if (e.e === 'over') return note(e.winner === 'draw' ? 'The game is a draw.' : e.winner === ME ? 'You won the game.' : `${cap(foe())} won the game.`, 'sys');
   }
   async function onEvents(evs) {
-    const m = match; if (!m) return; busy = true; closePop();
+    const m = match; if (!m) return; busy = true; naming = news = null; closePop();
     for (const e of evs) {
       if ('x' in e && (e.o !== ME || e.e !== 'move')) look(e.x, e.y);
       if (e.e === 'question') { if (e.o !== ME) { bubble('Who are you?', e.x, e.y, 700); await wait(700); } tell(e); continue; }
@@ -292,7 +314,7 @@
   }
   function act(a) {
     if (busy || match.view().actor !== ME || (match.online && !match.up)) return;
-    sel = null; pend = null; closePop();
+    sel = null; pend = null; naming = news = null; closePop();
     if (a.k === 'ask') { const d = match.view().pieces[a.target]; bubble('Who are you?', d.x, d.y, 850); }
     busy = true; marks(); $('acts').replaceChildren(); return match.send(a);
   }
@@ -335,7 +357,8 @@
       return setupClick(x, y, sel);
     }
     if (busy) return;
-    const v = match.view(); if (v.actor !== ME || v.winner !== null || v.phase === 'answer') return;
+    const v = match.view(); if (naming && v.phase === 'answer' && v.actor === ME) { const q = v.pieces.find(p => p.alive && p.x === x && p.y === y); return q && nameShip(q.id); }
+    if (v.actor !== ME || v.winner !== null || v.phase === 'answer') return;
     closePop();
     const p = v.pieces.find(p => p.alive && p.x === x && p.y === y), s = sel !== null ? v.pieces[sel] : null;
     const shot = shots(v, s).find(c => c.x === x && c.y === y);
@@ -371,6 +394,7 @@
   function snap(p) {                                               // which square did this tap mean?
     const c = cellAt(p); if (!c || !touch) return c;
     if (mode === 'setup') return at2(c.x, c.y) || sel !== null ? c : closest(p, setup, .95) || c;
+    if (naming && !busy && mode === 'play') { const v = match.view(), can = choices().flat(); return closest(p, v.pieces.filter(q => can.includes(q.id) && !naming.ids.includes(q.id)), 1.15) || c; }
     const v = myTurn(); if (!v) return c;
     const g = goals(v), t = E.targets(v, ME), f = shots(v, sel !== null ? v.pieces[sel] : null), hit = q => q.x === c.x && q.y === c.y;
     if (g.some(hit) || f.some(hit) || t.some(hit) || v.pieces.some(q => q.alive && q.o === ME && hit(q))) return c;
@@ -455,7 +479,7 @@
     const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
     if (d) { e.preventDefault(); cur = cur ? { x: Math.max(0, Math.min(14, cur.x + d[0])), y: Math.max(0, Math.min(11, cur.y + d[1])) } : { x: 7, y: 8 }; if (!busy) refresh(); else marks(); }
     else if ((e.key === 'Enter' || e.key === ' ') && cur) { e.preventDefault(); press(cur.x, cur.y); }
-    else if (e.key === 'Escape') { sel = null; if (!busy) refresh(); }
+    else if (e.key === 'Escape') { sel = null; naming = null; if (!busy) refresh(); }
   });
 
   /* ---------- games ---------- */
@@ -465,7 +489,7 @@
     if (room) return goHome();
     if (match && !match.online) match.off = true;
     match = null; mode = 'setup'; busy = false; log = []; last = null; closePop(); sea.querySelectorAll('.say,.boom').forEach(b => b.remove()); showLog(); note('Place your fleet, then start the game.', 'sys'); newSetup(); }
-  const clearBoard = () => { els.forEach(e => e.remove()); els.clear(); $('h1')?.remove(); $('h2')?.remove(); sel = null; };
+  const clearBoard = () => { els.forEach(e => e.remove()); els.clear(); $('h1')?.remove(); $('h2')?.remove(); sel = null; naming = news = null; };
   function begin(state, lv, rec) { clearBoard(); mode = 'play'; busy = false; match = new LocalMatch(state, lv, onEvents, rec); refresh(); match.run(); }
   function start() {
     if (!E.checkSetup(ME, setup)) return;
@@ -575,6 +599,11 @@
     status(left ? `${left} piece${left > 1 ? 's' : ''} to place` : 'Fleet placed', s ? `${cap(NAME[s.t][0])}: ${TIP[s.t]}` : 'Place your fleet, then press “I’m ready”.',
       [...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => useSetup(old)))] : []), go, more(btn('Close', goHome)), more(box)]);
   }
+  function gather(evs) {                                           // what to mark: squares left, pieces moved, pieces lost
+    const n = { from: [], ids: new Set(), lost: [] };
+    for (const e of evs) { if (e.from && !n.ids.has(e.id)) n.from.push(e.from); if (e.from || e.e === 'fire') n.ids.add(e.id); if (e.dead) n.lost.push(...e.dead); }
+    return n.ids.size || n.lost.length ? n : null;
+  }
   const same = list => { const k = l => l.map(p => p.t + p.x + ',' + p.y).sort().join(); return k(list) === k(setup); };
   async function online(m, msg) {                                 // messages from the server, one at a time
     if (m !== room) return;
@@ -582,7 +611,15 @@
     else if (msg.t === 'left') { note('Your friend left the room.', 'sys'); if (mode === 'play') { match = null; mode = 'setup'; busy = false; last = null; clearBoard(); closePop(); newSetup(); } }
     else if (msg.t === 'start') { m.v = msg.view; m.again = false; drafts.set(m.code, null); m.info.ready = m.info.friendReady = false; closePop(); clearBoard(); mode = 'play'; match = m; busy = false; last = null; log = []; note(msg.view.turn === ME ? 'You won the toss and go first.' : 'Your friend won the toss and goes first.', 'sys'); refresh(); }
     else if (msg.t === 'sync' && mode === 'setup' && !m.info.live && (m.again || m.info.ready)) { m.again = true; save(); refresh(); }   // placing a fleet for the next game: stay there
-    else if (msg.t === 'sync') { m.v = msg.view; m.again = false; drafts.set(m.code, null); busy = false; closePop(); if (mode !== 'play') { clearBoard(); mode = 'play'; match = m; log = []; (msg.story || []).forEach(tell); note('You’re back in the game.', 'sys'); } refresh(); }
+    else if (msg.t === 'sync') {
+      const key = v => v && JSON.stringify([v.n, v.phase, v.pieces.map(p => p.alive ? [p.x, p.y] : 0)]), back = mode !== 'play' || key(m.v) !== key(msg.view);
+      m.v = msg.view; m.again = false; drafts.set(m.code, null); busy = false; closePop(); if (mode !== 'play') { clearBoard(); mode = 'play'; match = m; }
+      if (back && msg.story) {                                     // catch up on what happened while away
+        log = []; last = null; msg.story.forEach(tell); news = m.v.winner === null ? gather(msg.since || []) : null;
+        note(news ? 'You’re back in the game. Marked on the board: what happened since your last move.' : 'You’re back in the game.', 'sys');
+      }
+      refresh();
+    }
     else if (msg.t === 'file') giveFile(msg.name, msg.file);
     else if (msg.t === 'copied') note(msg.ok ? 'Your friend agreed. You can open the file with someone else now.' : 'Your friend said no to a copy with someone else.', 'sys');
     else if (msg.t === 'events' && match === m) { m.v = msg.view; await onEvents(msg.ev); }

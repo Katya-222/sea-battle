@@ -37,6 +37,12 @@ s=mk([...F,[0,'DD',5,5],[1,'T',5,4]]);s.pieces[7].fly=2;as.throws(()=>E.apply(s,
 s=mk([...F,[0,'DD',5,5],[0,'DD',6,5],[0,'DD',7,5],[1,'BB',5,4]]);E.apply(s,{k:'ask',id:6,target:9});as(!s.pieces[9].alive&&s.turn===0);
 s=mk([...F,[0,'FR',5,5],[0,'FR',6,5],[0,'FR',7,5],[1,'BB',5,4]]);E.apply(s,{k:'ask',id:6,target:9});as(!s.pieces[6].alive&&s.pieces[7].alive&&s.pieces[8].alive&&s.turn===1);
 s=mk([...F,[0,'FR',5,5],[0,'FR',6,5],[1,'FR',5,4],[1,'FR',5,3]]);E.apply(s,{k:'ask',id:6,target:8});E.apply(s,{k:'answer',n:2});as([6,7,8,9].every(i=>!s.pieces[i].alive)&&s.turn===1);
+// the owner chooses which touching ships to name; they must form one group with the asked ship
+{const m=()=>{const s=mk([...F,[0,'BB',5,5],[1,'CR',5,4],[1,'CR',4,4],[1,'CR',6,4],[1,'CR',7,4]]);E.apply(s,{k:'ask',id:6,target:7});return s};s=m();
+as.deepEqual(E.namings(s,s.pieces[7]).map(l=>l.map(p=>p.id).sort().join()),['7','7,8','7,9','7,8,9','10,7,9']);
+for(const w of [[7,10],[8,9],[7],[7,8,9],[7,7],'x',[7,6]])as.throws(()=>E.apply(s,{k:'answer',n:2,with:w}));as.equal(s.phase,'answer');
+E.apply(s,{k:'answer',n:2,with:[9,7]});as(!s.pieces[6].alive||!s.pieces[7].alive);s=m();E.apply(s,{k:'answer',n:3,with:[7,9,10]});as(!s.pieces[6].alive&&[7,9,10].every(i=>s.pieces[i].known&&s.pieces[i].alive)&&!s.pieces[8].known);
+s=m();s.pieces[6].t='SB';E.apply(s,{k:'answer',n:2,with:[7,8]});as(!s.pieces[6].alive&&s.pieces[8].known&&!s.pieces[9].known)}
 // view hides
 s=E.newGame(A.arrange(0),A.arrange(1));as(E.view(s,0).pieces.filter(p=>p.o===1).every(p=>p.t===null));
 

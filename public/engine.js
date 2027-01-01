@@ -91,6 +91,17 @@
     return out;
   }
 
+  /* Every way the owner of ship p can answer: sets of 1 to 3 ships that touch side to side and include p, smallest first. */
+  function namings(s, p) {
+    const out = [[p]], seen = new Set(), kin = side(s, p.o).filter(q => q.t === p.t && q !== p);
+    for (let i = 0; i < out.length; i++) if (out[i].length < 3) for (const q of kin) {
+      if (out[i].includes(q) || !out[i].some(r => near(q, r))) continue;
+      const set = [...out[i], q], key = set.map(r => r.id).sort((a, b) => a - b).join();
+      if (!seen.has(key)) { seen.add(key); out.push(set); }
+    }
+    return out;
+  }
+
   /* The ships that can ask this target: [{id, t, n}]. One ship asks, and n is the size of the group backing it. */
   const askOptions = (s, target) => target.fly ? [] : side(s, 1 - target.o)
     .filter(p => isShip(p.t) && near(p, target)).map(p => ({ id: p.id, t: p.t, n: defGroup(s, p).length }));
@@ -169,13 +180,18 @@
       }
       const n = a.k === 'answer' ? a.n : 1;
       if (!Number.isInteger(n) || n < 1 || n > full.length) throw new Error('illegal answer');
+      let named = full.slice(0, n);
+      if (a.with !== undefined) {                                    // the owner chose which ships
+        named = isShip(d.t) && Array.isArray(a.with) && namings(s, d).find(l => l.length === n && a.with.length === n && l.every(q => a.with.includes(q.id)));
+        if (!named) throw new Error('illegal answer');
+      }
       s.q = null; s.phase = 'ask';
       const base = { e: 'ask', o: me, x: d.x, y: d.y, t: d.t, n, by: { t: p.t, n: 1 } };
       let won = false;
       if (d.t === 'A') { ev.push({ ...base, r: 'boom', dead: [], showBy: false }); blast(d, true); }
       else if ((d.t === 'M' || d.t === 'T') && p.t !== 'MS') ev.push({ ...base, r: 'mine', dead: [kill(d), kill(p)], showBy: true }); else if (!isShip(d.t)) { won = true; ev.push({ ...base, r: 'win', dead: [kill(d)], showBy: d.t !== 'F' }); }
       else {
-        const dg = full.slice(0, n), r = compare(p.t, g.length, d.t, n);   // only the ships named are at stake
+        const dg = named, r = compare(p.t, g.length, d.t, n);   // only the ships named are at stake
         if (r > 0) {
           const cand = side(s, me).filter(p => near(p, d));          // what the other player can work out
           if (cand.length === 1 && d.t !== 'BB') cand[0].beat = Math.max(cand[0].beat, strength(d.t, n));
@@ -237,18 +253,20 @@
     if (s.winner !== rec.winner) throw new Error('wrong winner');
     return s;
   }
-  /* Rebuild a game up to an action. `turns` lists where each turn began; `story` is what one player saw happen. */
+  /* Rebuild a game up to an action. `turns` lists where each turn began; `story` is what one player saw happen,
+     `since` the part of it after the last move or question of their own. */
   function rebuild(rec, upto = rec.acts.length, seat = null) {
-    const s = origin(rec), turns = [{ n: 1, at: 0 }], story = [];
+    const s = origin(rec), turns = [{ n: 1, at: 0 }], story = []; let since = [];
     rec.acts.forEach((a, i) => {
       if (i >= upto) return;
-      const ev = redo(s, a); if (seat !== null) story.push(...viewEvents(ev, seat).filter(e => e.e !== 'move' && e.e !== 'question' && e.e !== 'torprun'));
+      const own = a.k !== 'mode' && a.k !== 'answer' && actor(s) === seat, ev = redo(s, a); if (own) since = []; else if (seat !== null) since.push(...viewEvents(ev, seat));
+      if (seat !== null) story.push(...viewEvents(ev, seat).filter(e => e.e !== 'move' && e.e !== 'question' && e.e !== 'torprun'));
       if (s.n > turns[turns.length - 1].n) turns.push({ n: s.n, at: i + 1 });
     });
-    return { state: s, turns, story: seat === 1 ? flipEvents(story) : story };
+    return { state: s, turns, story: seat === 1 ? flipEvents(story) : story, since: seat === 1 ? flipEvents(since) : since };
   }
   const flipRecord = r => ({ ...r, first: 1 - r.first, winner: other(r.winner), init: r.init.map(([o, t, x, y]) => [1 - o, t, W - 1 - x, H - 1 - y]), acts: r.acts.map(flipAction) });
 
-  const api = { W, H, ZONE, COUNTS, TYPES: Object.keys(COUNTS), RANK, DIRS, isShip, strength, compare, inside, near, homeRows, grid, checkSetup, newGame, side, movesFor, fireDirs, defGroup, actor, askOptions, targets, apply, view, viewEvents, flipView, flipEvents, flipAction, stuck, upgrade, onlyAnswer, record, replay, rebuild, flipRecord };
+  const api = { W, H, ZONE, COUNTS, TYPES: Object.keys(COUNTS), RANK, DIRS, isShip, strength, compare, inside, near, homeRows, grid, checkSetup, newGame, side, movesFor, fireDirs, defGroup, namings, actor, askOptions, targets, apply, view, viewEvents, flipView, flipEvents, flipAction, stuck, upgrade, onlyAnswer, record, replay, rebuild, flipRecord };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
