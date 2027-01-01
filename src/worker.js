@@ -39,9 +39,10 @@ export default {
       return json({ games: device(req) ? await archive().games(id) : [] }, 200, { 'set-cookie': `sb=${id}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Lax${url.protocol === 'https:' ? '; Secure' : ''}` });
     }
     if (path === '/api/room' && req.method === 'POST') {
+      let memory = false; try { memory = JSON.parse((await req.text()).slice(0, 200) || '{}')?.memory === true; } catch { }
       for (let i = 0; i < 8; i++) {
         const code = [...crypto.getRandomValues(new Uint32Array(5))].map(n => LETTERS[n % LETTERS.length]).join('');
-        if (await env.ROOMS.get(env.ROOMS.idFromName(code)).open(code)) return json({ code });
+        if (await env.ROOMS.get(env.ROOMS.idFromName(code)).open(code, memory)) return json({ code });
       }
       return json({ error: 'busy' }, 503);
     }
@@ -162,14 +163,14 @@ export class Room extends DurableObject {
     ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room') || null; if (this.r && !this.r.seen) this.r.seen = [Date.now(), Date.now()]; if (this.r) E.upgrade(this.r.state, this.r.rec); });
   }
   archive() { return this.env.ARCHIVE.get(this.env.ARCHIVE.idFromName('main')); }
-  async open(code) {
+  async open(code, memory = false) {
     if (this.r || await this.archive().getRoom(code)) return false;
-    this.r = { code, tokens: [null, null], ready: [null, null], state: null, rec: null, saved: false }; await this.save(); return true;
+    this.r = { code, tokens: [null, null], ready: [null, null], state: null, rec: null, saved: false, memory }; await this.save(); return true;
   }
   /* ---- copies made from saved files (called by Vault) ---- */
   async openCopy(code, tokens, state, rec) {
     if (!await this.open(code)) return false;
-    Object.assign(this.r, { tokens, state: E.upgrade(state, rec), rec }); await this.save(); return true;
+    Object.assign(this.r, { tokens, state: E.upgrade(state, rec), rec, memory: !!state.memory }); await this.save(); return true;
   }
   peek() { const r = this.r; return r ? { live: this.live(), tokens: r.tokens, ok: r.copyOk || [false, false] } : null; }
   async askCopy(seat) { const r = this.r; if (!r) return; r.copyAsk = seat; await this.save(); this.tell(1 - seat, this.lobby(1 - seat)); }
@@ -197,7 +198,7 @@ export class Room extends DurableObject {
   tell(seat, msg) { const text = JSON.stringify(msg); for (const ws of this.seats(seat)) try { ws.send(text); } catch { } }
   live() { return !!this.r.state && this.r.state.winner === null && !E.stuck(this.r.state); }
   fleet(seat) { const l = this.r.ready[seat]; return l && seat ? l.map(p => ({ t: p.t, x: E.W - 1 - p.x, y: E.H - 1 - p.y })) : l; }   // a player's own fleet, as they placed it
-  lobby(seat) { return { t: 'room', name: this.name(1 - seat), fleet: this.fleet(seat), code: this.r.code, friend: this.seats(1 - seat).length > 0, joined: !!this.r.tokens[1 - seat], ready: !!this.r.ready[seat], friendReady: !!this.r.ready[1 - seat], live: this.live(), key: this.r.tokens[seat], copyAsk: this.live() && this.r.copyAsk === 1 - seat, copyOk: !!this.r.copyOk?.[seat], freeAt: this.freeAt(1 - seat), freed: this.r.freed || null }; }
+  lobby(seat) { return { t: 'room', memory: !!this.r.memory, host: seat === 0, name: this.name(1 - seat), fleet: this.fleet(seat), code: this.r.code, friend: this.seats(1 - seat).length > 0, joined: !!this.r.tokens[1 - seat], ready: !!this.r.ready[seat], friendReady: !!this.r.ready[1 - seat], live: this.live(), key: this.r.tokens[seat], copyAsk: this.live() && this.r.copyAsk === 1 - seat, copyOk: !!this.r.copyOk?.[seat], freeAt: this.freeAt(1 - seat), freed: this.r.freed || null }; }
   name(seat) { return this.r.names?.[seat] || ''; }
   /* A notification for a player who isn't looking at the game: no page open, or only in the background. */
   nudge(seat, kind) {                                         // kinds and their texts: src/push.js
@@ -220,8 +221,8 @@ export class Room extends DurableObject {
     await this.save(); this.tell(1 - seat, { t: 'left' }); this.tell(1 - seat, this.lobby(1 - seat)); return true;
   }
   freeAt(seat) { return this.r.tokens[seat] ? (this.r.seen?.[seat] || 0) + (this.env.TRAIN_SMALL === '1' ? 1500 : 2 * DAY) : 0; }   // a friend's place can be freed after two days away
-  story(seat) { try { const { story, since } = E.rebuild(this.r.rec, undefined, seat); return { story: story.slice(-60), since: since.slice(-60) }; } catch { return { story: [], since: [] }; } }
-  view(seat) { const v = E.view(this.r.state, seat); return seat ? E.flipView(v) : v; }   // both players sit at the bottom
+  story(seat) { try { const { story, since } = E.rebuild(this.r.rec, undefined, seat); return { story: (this.r.state.memory ? since : story).slice(-60), since: since.slice(-60) }; } catch { return { story: [], since: [] }; } }
+  view(seat) { const v = E.shown(this.r.state, seat); return seat ? E.flipView(v) : v; }   // both players sit at the bottom
 
   async webSocketMessage(ws, text) {
     let m; try { if (text.length > 20_000) return; m = JSON.parse(text); } catch { return; }
@@ -244,6 +245,10 @@ export class Room extends DurableObject {
 
     if (m.t === 'away') { ws.serializeAttachment({ ...ws.deserializeAttachment(), away: m.on === true }); return ws.send('{"t":"pong"}'); }
     if (m.t === 'name') { (r.names ??= [null, null])[seat] = nameOf(m.name); await this.save(); for (const s of [0, 1]) this.tell(s, this.lobby(s)); return; }
+    if (m.t === 'memory' && seat === 0 && !this.live()) {    // whoever made the room chooses; the friend has to agree again
+      if (r.memory !== (m.on === true)) { r.memory = m.on === true; r.ready[1] = null; await this.save(); }
+      for (const s of [0, 1]) this.tell(s, this.lobby(s)); return;
+    }
     if (m.t === 'setup' && !this.live()) {                   // fleet ready (also for a rematch), or null to change it
       let list = null;
       if (Array.isArray(m.list) && m.list.length === 51) {
@@ -255,8 +260,8 @@ export class Room extends DurableObject {
       if (r.ready[0] && r.ready[1]) {
         const first = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
         const rnd = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
-        r.state = E.newGame(r.ready[0], r.ready[1], first, rnd); r.state.polite = true;
-        r.rec = E.record(r.state, 'pvp', {}); r.saved = false; r.ready = [null, null]; r.copyAsk = null; r.copyOk = [false, false];
+        r.state = E.newGame(r.ready[0], r.ready[1], first, rnd); r.state.polite = true; if (r.memory) r.state.memory = true;
+        r.rec = E.record(r.state, 'pvp', r.memory ? { memory: true } : {}); r.saved = false; r.ready = [null, null]; r.copyAsk = null; r.copyOk = [false, false];
         await this.save();
         for (const s of [0, 1]) this.tell(s, { t: 'start', view: this.view(s) });
         this.nudge(1 - seat, first === 1 - seat ? 'first' : 'second');
@@ -336,7 +341,7 @@ export class Vault extends DurableObject {
   }
   async look(file, turn) {                                 // a preview from the file owner's side only
     let u; try { u = await this.unseal(file); } catch { return { error: 'This isn\u2019t a Sea Battle file from this site, or it has been changed.' }; }
-    const { rec, seat, code } = u.game, { at, turns } = this.cut(rec, turn), { state } = E.rebuild(rec, at), v = E.view(state, seat);
+    const { rec, seat, code } = u.game, { at, turns } = this.cut(rec, turn), { state } = E.rebuild(rec, at), v = E.shown(state, seat);
     return { ...u.head, last: turns[turns.length - 1].n, turn: state.n, over: state.winner !== null, code: code || null, view: seat ? E.flipView(v) : v };
   }
   async start(file, turn, mode) {
@@ -351,7 +356,7 @@ export class Vault extends DurableObject {
     }
     if (mode === 'computer') {
       if (seat) rec = E.flipRecord(rec); rec.kind0 = rec.kind0 || rec.kind; if (ends.state.polite) rec.acts.push({ k: 'mode', polite: false });
-      const r = E.rebuild(rec, undefined, 0); return { rec, state: r.state, story: r.story.slice(-60) };
+      const r = E.rebuild(rec, undefined, 0); return { rec, state: r.state, story: rec.memory ? [] : r.story.slice(-60) };
     }
     if (!ends.state.polite) rec.acts.push({ k: 'mode', polite: true });
     const { state } = E.rebuild(rec), keys = mode === 'same' ? (now ? now.tokens : tokens).map((k, i) => k || (i === seat ? newKey() : null)) : [null, null];

@@ -33,5 +33,5 @@ with sync_playwright() as p:
     g.evaluate("localStorage.setItem('sb-confirm','true')")
     for px,n in((13,'l5'),(2,'l6')):
         tap(px+.5,6.5); g.wait_for_timeout(150); a=g.locator('#pop').bounding_box(); X=pos(px+.5,6.5)[0]; print('question at column',px,'covered:',a['x']<X<a['x']+a['width']); g.screenshot(path=f'/tmp/{n}.png'); g.locator('#pop button',has_text='Cancel').tap()
-    g.evaluate("localStorage.removeItem('sb-confirm')"); n0=S()['state']['n']; k=len(S()['rec']['acts']); tap(13.5,6.5); print('only one ship can ask: no box:',g.locator('#pop').count()==0); g.wait_for_timeout(2500); print('question was asked:',any(a['k']=='ask' for a in S()['rec']['acts'][k:]))
+    g.evaluate("localStorage.removeItem('sb-confirm')"); n0=S()['state']['n']; k=len(S()['rec']['acts']); tap(13.5,6.5); print('only one ship can ask: no box:',g.locator('#pop').count()==0); g.wait_for_timeout(4500); print('question was asked:',any(a['k']=='ask' for a in S()['rec']['acts'][k:]))
     print('errors',errs)

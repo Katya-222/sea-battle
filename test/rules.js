@@ -43,6 +43,10 @@ as.deepEqual(E.namings(s,s.pieces[7]).map(l=>l.map(p=>p.id).sort().join()),['7',
 for(const w of [[7,10],[8,9],[7],[7,8,9],[7,7],'x',[7,6]])as.throws(()=>E.apply(s,{k:'answer',n:2,with:w}));as.equal(s.phase,'answer');
 E.apply(s,{k:'answer',n:2,with:[9,7]});as(!s.pieces[6].alive||!s.pieces[7].alive);s=m();E.apply(s,{k:'answer',n:3,with:[7,9,10]});as(!s.pieces[6].alive&&[7,9,10].every(i=>s.pieces[i].known&&s.pieces[i].alive)&&!s.pieces[8].known);
 s=m();s.pieces[6].t='SB';E.apply(s,{k:'answer',n:2,with:[7,8]});as(!s.pieces[6].alive&&s.pieces[8].known&&!s.pieces[9].known)}
+// from memory: nothing known is passed on to a person, and the setting survives saving
+{const s=mk([...F,[0,'CR',5,5],[1,'DD',5,4],[1,'T',9,4]]);Object.assign(s.pieces[7],{known:true,moved:true,far:true,beat:3});s.pieces[6].known=true;s.pieces[8].fly=1;s.pieces[8].known=true;
+let v=E.shown(s,0);as(v.pieces[7].t==='DD'&&v.pieces[6].known);s.memory=true;v=E.shown(s,0);as.deepEqual([v.pieces[7].t,v.pieces[7].known,v.pieces[7].moved,v.pieces[7].far,v.pieces[7].beat,v.pieces[6].known,v.pieces[6].t,v.pieces[8].t],[null,false,false,false,0,false,'CR','T']);
+as(E.view(s,0).pieces[7].t==='DD'&&s.pieces[7].known);s.pieces[7].alive=false;as.equal(E.shown(s,0).pieces[7].t,'DD');s.winner=0;as(E.shown(s,0).pieces[6].known)}
 // view hides
 s=E.newGame(A.arrange(0),A.arrange(1));as(E.view(s,0).pieces.filter(p=>p.o===1).every(p=>p.t===null));
 

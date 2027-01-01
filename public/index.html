@@ -65,9 +65,10 @@ main{display:grid;grid-template-columns:auto minmax(0,360px);justify-content:cen
 .pc.grp>i{outline:3px solid var(--yellow)}
 .pc.tgt>i{outline:3px solid var(--yellow);animation:pulse 1.1s infinite alternate}
 .pc.torp{transition:left .7s linear,top .7s linear}
-.pc.sunk{z-index:3;animation:sink 1s forwards}
+.pc.sunk{z-index:8;pointer-events:none;animation:sink 1.5s forwards}.pc.sunk.foe{animation:reveal 2.7s forwards}.pc.sunk.many{--up:1.12}
 @keyframes pulse{to{outline-color:#ffd53d55}}
-@keyframes sink{0%{transform:scale(1)}20%{transform:scale(1.15)}100%{transform:scale(.3) rotate(25deg);opacity:0}}
+@keyframes reveal{0%{transform:scale(1) rotateY(90deg)}10%{transform:scale(var(--up,1.6))}80%{transform:scale(var(--up,1.6));opacity:1}100%{transform:scale(.3) rotate(25deg);opacity:0}}
+@keyframes sink{0%{transform:scale(1)}12%,55%{transform:scale(1.15);opacity:1}100%{transform:scale(.3) rotate(25deg);opacity:0}}
 .pc.drag{z-index:8;transition:none}.pc.drag>i{box-shadow:0 8px 14px #0008}
 .hint{position:absolute;left:0;right:0;text-align:center;font-weight:600;font-size:clamp(13px,calc(var(--c)*.36),19px);pointer-events:none;padding:0 8px}
 .mk.to{background:#ffd53d2e}.mk.to::before{content:"";position:absolute;left:50%;top:50%;width:calc(var(--c)*.36);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:var(--yellow);box-shadow:0 1px 3px #0006}
@@ -135,6 +136,7 @@ dialog button{color:var(--ink);border-color:var(--ink)}
 #friends{width:min(520px,calc(100vw - 24px))}#games{list-style:none;padding:0;margin:8px 0}#games li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #0002}
 #friends .go{color:var(--ink)}#games li div{display:flex;gap:8px;flex:none;flex-wrap:wrap;justify-content:flex-end}#name{width:100%;font:600 16px Barlow,system-ui,sans-serif;border:2px solid var(--ink);border-radius:6px;padding:8px 10px;min-height:44px;background:#fff;color:var(--ink)}#bell p{margin:0 0 8px}#join{display:flex;gap:8px;margin-top:10px}#code{flex:1;font:600 16px Barlow,system-ui,sans-serif;border:2px solid var(--ink);border-radius:6px;padding:8px 10px;min-height:44px}#code::placeholder{text-transform:none}
 #invite{width:100%}#friendNote{color:var(--red2);font-weight:600}#friendNote:empty{display:none}
+.memory{flex:1 1 100%;order:9;cursor:pointer}.memory small{display:block;font-weight:400;font-size:14px;line-height:1.3;color:var(--soft)}label.opt.memory input{flex:none;accent-color:var(--yellow)}
 label.opt{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}label.opt input{width:22px;height:22px;accent-color:var(--ink)}
 #room{background:var(--deep);border-radius:8px;padding:4px 16px}#room summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}#room summary::after{content:attr(data-more);margin-left:auto;color:var(--soft);font-weight:500}#room p{margin:0 0 10px;font-size:15px;color:var(--soft)}#room button{margin:0 8px 12px 0}
 .in{padding-bottom:max(28px,env(safe-area-inset-bottom))}
@@ -254,6 +256,7 @@ html.wide:is(:lang(ru),:lang(uk)) #stat h2{font-size:13px}html.wide:is(:lang(ru)
 <p>Only ships can ask.</p>
 <h3>On the board</h3>
 <p>Each ship picture has its own colour, in rainbow order from the strongest (red battleship) to the weakest (violet submarine). The numbers show the same ranks. Hidden enemy pieces are solid red, and revealed ones have a red edge. A filled diamond on an enemy tile means that piece has moved, so it can't be a fort. Enemy pieces that have named themselves stay face up. A small red eye on one of your own pieces means the enemy has seen what it is.</p>
+<p><strong>Play from memory</strong> is a tick box you see while placing your fleet. With it, the game reminds you of nothing, like on a real board: enemy ships turn face down again after they answer, nothing marks which pieces have moved or which of yours have been seen, and the messages disappear when you make your next move. In a friend game, whoever created the room decides for both of you.</p>
 <p>When you come back to a friend game, white frames show what has moved since your last move, and crosses show where pieces were lost.</p>
 </div></dialog>
 

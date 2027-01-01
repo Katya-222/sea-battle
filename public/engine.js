@@ -208,10 +208,17 @@
   /* What one player is allowed to see. */
   function view(s, o) {
     return {
-      me: o, turn: s.turn, phase: s.phase, winner: s.winner, why: s.why, n: s.n, quiet: s.quiet,
+      me: o, memory: !!s.memory, turn: s.turn, phase: s.phase, winner: s.winner, why: s.why, n: s.n, quiet: s.quiet,
       actor: actor(s), q: s.phase === 'answer' ? { target: s.q.target, max: actor(s) !== o ? null : isShip(s.pieces[s.q.target].t) ? defGroup(s, s.pieces[s.q.target]).length : 1 } : null,
       pieces: s.pieces.map(p => p.o === o || p.known || s.winner !== null ? { ...p } : { ...p, t: null })
     };
+  }
+  /* What a person sees. In a game played from memory nothing is remembered for them: living enemy pieces lie face down again
+     after an answer, and nothing says what has moved or which of their own pieces the enemy has seen. */
+  function shown(s, o) {
+    const v = view(s, o); if (!s.memory || s.winner !== null) return v;
+    v.pieces.forEach(p => { if (!p.alive || p.fly) return; p.known = false; if (p.o !== o) Object.assign(p, { t: null, moved: false, far: false, beat: 0 }); });
+    return v;
   }
   /* Events one player is allowed to see: who asked stays secret when the asker wins. */
   const viewEvents = (ev, o) => ev.map(e => e.e === 'ask' && e.o !== o && !e.showBy ? { ...e, by: null } : e);
@@ -235,7 +242,7 @@
     if (!rec || rec.v !== 1 || !Array.isArray(rec.init) || !Array.isArray(rec.acts) || rec.acts.length > 20000 || rec.init.length !== 102) throw new Error('bad record');
     const list = rec.init.map(([o, t, x, y]) => ({ o, t, x, y })), of = o => list.filter(p => p.o === o);
     const s = newGame(of(0), of(1), rec.first === 1 ? 1 : 0);
-    s.pieces.forEach((p, id) => Object.assign(p, list[id])); s.rules = rec.rules || 1; if (rec.kind === 'pvp') s.polite = true;
+    s.pieces.forEach((p, id) => Object.assign(p, list[id])); s.rules = rec.rules || 1; if (rec.kind === 'pvp') s.polite = true; if (rec.memory) s.memory = true;
     return s;
   }
   /* Bring a game that was started under older rules up to date, and note it in its record so that it still replays. */
@@ -267,6 +274,6 @@
   }
   const flipRecord = r => ({ ...r, first: 1 - r.first, winner: other(r.winner), init: r.init.map(([o, t, x, y]) => [1 - o, t, W - 1 - x, H - 1 - y]), acts: r.acts.map(flipAction) });
 
-  const api = { W, H, ZONE, COUNTS, TYPES: Object.keys(COUNTS), RANK, DIRS, isShip, strength, compare, inside, near, homeRows, grid, checkSetup, newGame, side, movesFor, fireDirs, defGroup, namings, actor, askOptions, targets, apply, view, viewEvents, flipView, flipEvents, flipAction, stuck, upgrade, onlyAnswer, record, replay, rebuild, flipRecord };
+  const api = { W, H, ZONE, COUNTS, TYPES: Object.keys(COUNTS), RANK, DIRS, isShip, strength, compare, inside, near, homeRows, grid, checkSetup, newGame, side, movesFor, fireDirs, defGroup, namings, shown, actor, askOptions, targets, apply, view, viewEvents, flipView, flipEvents, flipAction, stuck, upgrade, onlyAnswer, record, replay, rebuild, flipRecord };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

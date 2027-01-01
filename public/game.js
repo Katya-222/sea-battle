@@ -40,7 +40,7 @@
       const r = this.rec; if (!r || !(server || store.get('sb-server')) || r.sent || r.resumed || this.s.winner === null || r.acts.length < 40) return; r.sent = true; r.winner = this.s.winner;
       store.set('sb-unsent', [...(store.get('sb-unsent') || []), JSON.stringify(r)].slice(-5)); deliver();
     }
-    view() { return E.view(this.s, ME); }
+    view() { return E.shown(this.s, ME); }
     async send(a) {
       const asked = a.k === 'ask', ev = this.apply(a);
       if (asked && ev[0].e !== 'question') await wait(900);       // same pause either way, so timing never hints at a group
@@ -107,7 +107,7 @@
     const alive = new Set();
     for (const p of pieces) {
       let el = els.get(p.id);
-      if (p.alive === false) { if (el && !el.dying) { face(el, p); el.dying = true; el.classList.add('sunk'); setTimeout(() => { el.remove(); els.delete(p.id); }, 950); } continue; }
+      if (p.alive === false) { if (el && !el.dying) { face(el, p); el.dying = true; el.classList.add('sunk'); if (opt.many) el.classList.add('many'); setTimeout(() => { el.remove(); els.delete(p.id); }, p.o === ME ? 1450 : 2650); } continue; }   // an enemy card turns over and stays a moment
       alive.add(p.id);
       if (!el) { el = document.createElement('div'); sea.append(el); els.set(p.id, el); }
       face(el, p); at(el, p.x, p.y);
@@ -220,10 +220,10 @@
       const lv = document.createElement('select'); lv.id = 'level'; lv.setAttribute('aria-label', T('Computer level'));
       lv.innerHTML = [['easy', 'Easy computer'], ['mid', 'Medium computer'], ['hard', 'Hard computer']].map(([k, n]) => `<option value="${k}"${k === level ? ' selected' : ''}>${T(n)}</option>`).join('');
       lv.onchange = () => { level = lv.value; store.set('sb-level', level); };
-      if (room) return roomSetup(left, s, old);
+      const mem = memoryBox(); if (room) return roomSetup(left, s, old, mem);
       const go = btn('Start game', start, 'go'); go.disabled = left > 0;
       status(left ? Lang.to.toPlace(left) : 'Fleet ready', s ? `${about(s.t)} ${T('Click a square in your four rows to put it there.')}${placed(s) ? ' ' + T('Click the tray to take it back.') : ''}` : left ? 'Drag pieces from the tray to your four rows, or click a piece and then a square.' : 'You can still move or swap pieces. Start the game when you’re happy.',
-        [more(lv), ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => { useSetup(old); }))] : []), go, ...(server ? [more(btn('Play a friend', openFriends)), more(btn('Open saved game', () => $('file').click()))] : [])]);
+        [more(lv), mem, ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => { useSetup(old); }))] : []), go, ...(server ? [more(btn('Play a friend', openFriends)), more(btn('Open saved game', () => $('file').click()))] : [])]);
       return;
     }
     const v = match.view(), my = v.actor === ME && !busy && v.winner === null;
@@ -271,6 +271,16 @@
     status('Your turn', text, acts);
   }
 
+  /* "Play from memory": the player's own choice against the computer; in a friend room the one who made it chooses for both. */
+  function memoryBox() {
+    const l = document.createElement('label'), c = document.createElement('input'), t = document.createElement('span'), i = room?.info; l.className = 'opt memory'; c.type = 'checkbox'; c.id = 'memory';
+    c.checked = room ? !!i.memory : !!store.get('sb-memory'); c.disabled = !!room && (!room.up || !i.host || i.ready);
+    c.onchange = () => { store.set('sb-memory', c.checked); if (room) room.push({ t: 'memory', on: c.checked }); };
+    t.innerHTML = '<strong></strong><small></small>'; t.firstChild.textContent = T('Play from memory');
+    t.lastChild.textContent = T('No reminders, like on a real board: answers aren’t shown again, and nothing marks what has moved or been seen.') + (room && !i.host ? ' ' + called(T('Your friend chooses this.')) : '');
+    l.append(c, t); return more(l);
+  }
+  const fromMemory = () => { if (match.view().memory) { note('You are playing from memory. Remember the answers: they aren’t shown again.', 'sys'); bubble('Play from memory', 7, 5, 2600); } };
   const choices = () => { const v = match.view(); return E.namings(v, v.pieces[naming.target]).map(l => l.map(p => p.id)).filter(l => l.length === naming.n && naming.ids.every(i => l.includes(i))); };   // answers that still fit
   function nameShip(id) {
     const fit = choices().filter(l => l.includes(id)); if (!fit.length || naming.ids.includes(id)) return;
@@ -291,14 +301,15 @@
       if (e.e === 'question') { if (e.o !== ME) { bubble('Who are you?', e.x, e.y, 700); await wait(700); } tell(e); continue; }
       if (e.e === 'ask') {
         if (e.o !== ME && e.n === 1 && !match.online) { bubble('Who are you?', e.x, e.y, 700); await wait(750); }
-        bubble(cap(say(e.t, e.n)) + (e.t === 'A' || e.t === 'M' || e.t === 'T' ? '!' : ''), e.x, e.y, 1300); await wait(1000);
+        bubble(cap(say(e.t, e.n)) + (e.t === 'A' || e.t === 'M' || e.t === 'T' ? '!' : ''), e.x, e.y, e.o === ME && e.dead ? 3300 : 1300); await wait(1000);
       }
       if (m !== match) return;
       if (e.e === 'move' || e.e === 'torprun') last = e.from;
       tell(e); 
-      const v = match.view(); draw(v.pieces);
+      const v = match.view(); draw(v.pieces, { many: e.e === 'boom' });
       marks();
-      if (e.e === 'boom') { boom(e.x, e.y, 2); await wait(700); } else if (e.dead) { e.dead.forEach(d => boom(d.x, d.y, 0)); await wait(500); } else if (/torp|fire/.test(e.e)) await wait(600);
+      if (e.e === 'torphit' && e.dead[0].o !== ME) bubble(Name(e.dead[0].t), e.dead[0].x, e.dead[0].y, 2500);
+      if (e.e === 'boom') { boom(e.x, e.y, 2); await wait(1200); } else if (e.dead) { e.dead.forEach(d => boom(d.x, d.y, 0)); await wait(e.dead.some(d => d.o !== ME) ? 1200 : 700); } else if (/torp|fire/.test(e.e)) await wait(600);
     }
     if (m !== match) return;
     busy = false; save();
@@ -308,7 +319,7 @@
   }
   function act(a) {
     if (busy || match.view().actor !== ME || (match.online && !match.up)) return;
-    sel = null; pend = null; naming = news = null; closePop();
+    sel = null; pend = null; naming = news = null; closePop(); if (match.view().memory && a.k !== 'answer') { log = []; showLog(); }   // from memory: old messages go
     if (a.k === 'ask') { const d = match.view().pieces[a.target]; bubble('Who are you?', d.x, d.y, 850); }
     busy = true; marks(); $('acts').replaceChildren(); return match.send(a);
   }
@@ -490,8 +501,8 @@
     const mine = setup.map(({ t, x, y }) => ({ t, x, y })), first = Math.random() < .5 ? 0 : 1;
     store.set('sb-setup', mine); log = []; last = null;
     note(first ? 'The computer won the toss and goes first.' : 'You won the toss and go first.', 'sys');
-    const s = E.newGame(mine, AI.arrange(1, Math.random, [], level === 'easy' ? 0 : 1), first);
-    begin(s, level, E.record(s, 'cpu', { level, ai: AI.VERSION, model: model?.version || 0 })); save();
+    const s = E.newGame(mine, AI.arrange(1, Math.random, [], level === 'easy' ? 0 : 1), first); if (store.get('sb-memory')) s.memory = true;
+    begin(s, level, E.record(s, 'cpu', { level, ai: AI.VERSION, model: model?.version || 0, ...(s.memory ? { memory: true } : {}) })); fromMemory(); save();
   }
 
   /* ---------- playing a friend ---------- */
@@ -523,7 +534,7 @@
   }
   function openFriends() { bellRow(); listGames(); $('friends').showModal(); loadGames(); }
   $('bFriends').onclick = openFriends;
-  $('invite').onclick = async e => { const b = e.currentTarget; b.disabled = true; try { const r = await fetch('api/room', { method: 'POST' }), c = (await r.json()).code; if (!c) throw 0; $('friends').close(); enter(c); b.textContent = T('Create invite link'); } catch { b.textContent = T('Try again'); } b.disabled = false; };
+  $('invite').onclick = async e => { const b = e.currentTarget; b.disabled = true; try { const r = await fetch('api/room', { method: 'POST', body: JSON.stringify({ memory: !!store.get('sb-memory') }) }), c = (await r.json()).code; if (!c) throw 0; $('friends').close(); enter(c); b.textContent = T('Create invite link'); } catch { b.textContent = T('Try again'); } b.disabled = false; };
   $('join').onsubmit = e => { e.preventDefault(); const m = $('code').value.trim().match(/(?:^|#)([a-z]{5})(?:-([a-z0-9]{16,64}))?$/i); if (!m) { $('friendNote').textContent = T('That isn’t a room code or a link to a game.'); return; } $('code').value = ''; $('friends').close(); enter(m[1].toUpperCase(), m[2]?.toLowerCase()); };
   $('name').value = store.get('sb-name') || ''; $('name').onchange = () => { const n = $('name').value.trim(); store.set('sb-name', n); room?.push({ t: 'name', name: n }); if (!busy) refresh(); };
   const copier = (label, text) => { const c = btn(label, async () => { try { await navigator.clipboard.writeText(text); c.textContent = T('Copied'); } catch { c.textContent = text; c.style.overflowWrap = 'anywhere'; } }); return c; };
@@ -622,16 +633,16 @@ $('loadAbout').textContent = T(r.game === 'friend' ? 'Friend game, room {code}, 
   /* Put the friend game aside and go back to the computer game or the setup. Nothing is lost. */
   function goHome() { if (room) { room.close(); room = null; } match = null; busy = false; log = []; last = null; clearBoard(); closePop(); history.replaceState(null, '', location.pathname); boot(null); loadGames(); }
   function roomGone(text) { goHome(); $('noGames').hidden = true; openFriends(); $('friendNote').textContent = T(text); }
-  function roomSetup(left, s, old) {
+  function roomSetup(left, s, old, mem) {
     const i = room.info, box = document.createElement('div'); box.className = 'friend';
     box.innerHTML = `<strong>${T('Room')} <b id="roomCode"></b></strong>`; box.querySelector('b').textContent = room.code;
     if (!i.joined) box.append(copier('Copy invite link', inviteLink()));
     const p = document.createElement('small'); p.id = 'friendState';
     p.textContent = !room.up ? 'Connecting…' : !i.joined ? 'Send the link, or tell your friend the code. You can place your fleet while you wait.' : !i.friend ? 'Your friend has left the page.' : i.friendReady ? 'Your friend is ready.' : 'Your friend is here and placing their fleet.'; p.textContent = called(T(p.textContent)); box.append(p); if (!store.get('sb-name')) box.append(btn('Add your name', () => { openFriends(); $('name').focus(); }));
-    if (i.ready) return status('Fleet ready', i.friend ? 'Waiting for your friend to finish placing their fleet.' : 'Waiting for your friend.', [...bell(), btn('Change my fleet', () => room.push({ t: 'setup', list: null })), more(btn('Close', goHome)), more(box)]);
-    const go = btn('I’m ready', () => { if (!E.checkSetup(ME, setup)) return; sel = null; const list = fleetList(); store.set('sb-setup', list); room.push({ t: 'setup', list }); }, 'go'); go.disabled = left > 0 || !room.up;
-    status(left ? Lang.to.toPlace(left) : 'Fleet placed', s ? about(s.t) : 'Place your fleet, then press “I’m ready”.',
-      [...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => useSetup(old)))] : []), go, more(btn('Close', goHome)), more(box)]);
+    if (i.ready) return status('Fleet ready', i.friend ? 'Waiting for your friend to finish placing their fleet.' : 'Waiting for your friend.', [...bell(), btn('Change my fleet', () => room.push({ t: 'setup', list: null })), mem, more(btn('Close', goHome)), more(box)]);
+    const go = btn('I’m ready', () => { if (!E.checkSetup(ME, setup)) return; sel = null; room.changed = false; const list = fleetList(); store.set('sb-setup', list); room.push({ t: 'setup', list }); }, 'go'); go.disabled = left > 0 || !room.up;
+    status(left ? Lang.to.toPlace(left) : 'Fleet placed', s ? about(s.t) : room.changed ? 'Your friend changed “Play from memory”. Check it, then press “I’m ready” again.' : 'Place your fleet, then press “I’m ready”.',
+      [mem, ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => useSetup(old)))] : []), go, more(btn('Close', goHome)), more(box)]);
   }
   function gather(evs) {                                           // what to mark: squares left, pieces moved, pieces lost
     const n = { from: [], ids: new Set(), lost: [] };
@@ -641,9 +652,9 @@ $('loadAbout').textContent = T(r.game === 'friend' ? 'Friend game, room {code}, 
   const same = list => { const k = l => l.map(p => p.t + p.x + ',' + p.y).sort().join(); return k(list) === k(setup); };
   async function online(m, msg) {                                 // messages from the server, one at a time
     if (m !== room) return;
-    if (msg.t === 'room') { const was = m.info; m.info = msg; if (msg.copyAsk && !was.copyAsk) note('Your friend is asking you something. See the room panel below.', 'sys'); if (msg.key) { const k = store.get('sb-keys') || {}; k[m.code] = msg.key; store.set('sb-keys', k); m.keys = [msg.key]; } if (mode === 'setup' && msg.fleet && !same(msg.fleet)) useSetup(msg.fleet); if (mode === 'play' && was.friend && !msg.friend) note('Your friend left the page.', 'sys'); if (!busy) refresh(); }
+    if (msg.t === 'room') { const was = m.info; m.info = msg; if (was.ready && !msg.ready && was.memory !== msg.memory) { m.changed = true; if (sideways.matches) setTimeout(() => drawer(true), 300); } if (msg.copyAsk && !was.copyAsk) note('Your friend is asking you something. See the room panel below.', 'sys'); if (msg.key) { const k = store.get('sb-keys') || {}; k[m.code] = msg.key; store.set('sb-keys', k); m.keys = [msg.key]; } if (mode === 'setup' && msg.fleet && !same(msg.fleet)) useSetup(msg.fleet); if (mode === 'play' && was.friend && !msg.friend) note('Your friend left the page.', 'sys'); if (!busy) refresh(); }
     else if (msg.t === 'left') { note('Your friend left the room.', 'sys'); if (mode === 'play') { match = null; mode = 'setup'; busy = false; last = null; clearBoard(); closePop(); newSetup(); } }
-    else if (msg.t === 'start') { m.v = msg.view; m.again = false; drafts.set(m.code, null); m.info.ready = m.info.friendReady = false; closePop(); clearBoard(); mode = 'play'; match = m; busy = false; last = null; log = []; note(msg.view.turn === ME ? 'You won the toss and go first.' : 'Your friend won the toss and goes first.', 'sys'); refresh(); }
+    else if (msg.t === 'start') { m.v = msg.view; m.again = false; drafts.set(m.code, null); m.info.ready = m.info.friendReady = false; closePop(); clearBoard(); mode = 'play'; match = m; busy = false; last = null; log = []; note(msg.view.turn === ME ? 'You won the toss and go first.' : 'Your friend won the toss and goes first.', 'sys'); fromMemory(); refresh(); }
     else if (msg.t === 'sync' && mode === 'setup' && !m.info.live && (m.again || m.info.ready)) { m.again = true; save(); refresh(); }   // placing a fleet for the next game: stay there
     else if (msg.t === 'sync') {
       const key = v => v && JSON.stringify([v.n, v.phase, v.pieces.map(p => p.alive ? [p.x, p.y] : 0)]), back = mode !== 'play' || key(m.v) !== key(msg.view);
