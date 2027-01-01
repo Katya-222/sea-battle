@@ -1,5 +1,6 @@
 """Two browsers play a whole game against each other on the local server (npm run dev first)."""
 import json,time,sys
+single=0
 from playwright.sync_api import sync_playwright
 U='http://localhost:8787'
 HOOK="""(()=>{const W=WebSocket;window.__leak=0;window.WebSocket=class extends W{constructor(...a){super(...a);window.__ws=this;this.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.view){window.__v=m.view;if(m.view.winner===null&&m.view.pieces.some(p=>p.o===1&&p.t&&!p.known))window.__leak++;if(m.view.q&&'id' in m.view.q)window.__leak++}if(m.ev)for(const e of m.ev)if(e.e==='question'&&Object.keys(e).some(k=>!['e','o','x','y'].includes(k)))window.__leak++})}};
@@ -22,6 +23,7 @@ with sync_playwright() as p:
     def step(g):
         h=head(g)
         if g.locator('#pop').count():
+            if 'Who' in h and g.locator('#pop button').count()<2: global single; single+=1; print('ONLY ONE ANSWER, BUT ASKED')
             if 'Who' in h: g.locator('#pop button').first.click(timeout=800); return 'answer'
             g.locator('#pop button').first.click(timeout=800); return 'ask'
         if h not in('Your turn','Ask or end turn') or not g.locator('#acts button').count(): return
@@ -43,6 +45,7 @@ with sync_playwright() as p:
             if r: n+=1
             tn=A.evaluate("window.__v.n+'/'+window.__v.phase")
             if tn!=LT: LT=tn; LTT=time.time()
+            if 'Stalemate' in head(A): break
             if time.time()-LTT>15: print('STUCK at',tn,'|',head(A),'|',head(B)); raise SystemExit(1)
             if r=='answer' and not shot: shot=1
         if n>=60 and shot<2:

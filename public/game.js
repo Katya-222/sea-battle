@@ -36,6 +36,7 @@
       await this.on(E.viewEvents(ev, ME)); this.run();
     }
     async run() {
+      const only = E.onlyAnswer(this.s); if (only) await this.on(E.viewEvents(this.apply(only), ME));   // a friend game continued here with a question open
       while (!this.off && this.s.winner === null && E.actor(this.s) !== ME) {
         const ph = this.s.phase;
         const pause = wait(ph === 'ask' ? 250 : ph === 'answer' ? 900 : 650), v = E.view(this.s, 1);

@@ -166,6 +166,8 @@ export class Room extends DurableObject {
       if (seat < 0) { seat = r.tokens.indexOf(null); if (seat < 0) return ws.close(4001, 'full'); r.tokens[seat] = newKey(); }
       ws.serializeAttachment({ id, seat }); (r.seen ??= [0, 0])[seat] = Date.now(); if (id) await this.archive().sit(id, r.code, seat); await this.save();
       for (const s of [0, 1]) this.tell(s, this.lobby(s));
+      const only = r.state && E.onlyAnswer(r.state);           // left open before questions were answered automatically, or in a copied game
+      if (only) { const ev = E.apply(r.state, only); r.rec.acts.push(only); await this.finish(); await this.save(); this.tell(1 - seat, { t: 'events', ev: seat ? E.viewEvents(ev, 0) : E.flipEvents(E.viewEvents(ev, 1)), view: this.view(1 - seat) }); }
       if (r.state) ws.send(JSON.stringify({ t: 'sync', view: this.view(seat), story: this.story(seat) }));
       return;
     }
@@ -195,7 +197,8 @@ export class Room extends DurableObject {
       let ev; const before = structuredClone(r.state);
       try { if (E.actor(r.state) !== seat) throw new Error('not your turn'); ev = E.apply(r.state, a); }
       catch { r.state = before; return ws.send(JSON.stringify({ t: 'sync', view: this.view(seat) })); }
-      r.rec.acts.push(a); await this.finish(); await this.save();
+      r.rec.acts.push(a); const only = E.onlyAnswer(r.state); if (only) { ev.push(...E.apply(r.state, only)); r.rec.acts.push(only); }   // nothing to choose: nobody has to wait
+      await this.finish(); await this.save();
       for (const s of [0, 1]) { const e = E.viewEvents(ev, s); this.tell(s, { t: 'events', ev: s ? E.flipEvents(e) : e, view: this.view(s) }); }
       return;
     }

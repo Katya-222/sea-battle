@@ -94,6 +94,8 @@
   /* The ships that can ask this target: [{id, t, n}]. One ship asks, and n is the size of the group backing it. */
   const askOptions = (s, target) => target.fly ? [] : side(s, 1 - target.o)
     .filter(p => isShip(p.t) && near(p, target)).map(p => ({ id: p.id, t: p.t, n: defGroup(s, p).length }));
+  /* The answer to an open question when its owner has nothing to choose: a fort, mine, torpedo, bomb or a ship on its own. */
+  const onlyAnswer = s => s.phase === 'answer' && s.winner === null && (!isShip(s.pieces[s.q.target].t) || defGroup(s, s.pieces[s.q.target]).length < 2) ? { k: 'answer', n: 1 } : null;
   /* who has to act now: normally the player on turn, but the other one while answering a question */
   const actor = s => s.phase === 'answer' ? 1 - s.turn : s.turn;
   const targets = (s, o) => side(s, 1 - o).filter(q => !q.fly && side(s, o).some(p => isShip(p.t) && near(p, q)));
@@ -160,7 +162,7 @@
       if (!d || !d.alive || d.o === me || d.fly || !isShip(p.t) || !near(p, d)) throw new Error('illegal question');
       const g = defGroup(s, p);                                      // one ship asks, backed by its group
       const full = isShip(d.t) ? defGroup(s, d) : [d];
-      if (a.k === 'ask' && (full.length > 1 || s.polite)) {                        // the owner chooses how to answer; `polite` (two people) always waits, so a pause gives nothing away
+      if (a.k === 'ask' && (full.length > 1 || s.polite)) {                        // the owner chooses how to answer; in games between two people (`polite`) the server answers when there is nothing to choose, see onlyAnswer()
         s.phase = 'answer'; s.q = { id: p.id, target: d.id };
         ev.push({ e: 'question', o: me, x: d.x, y: d.y });
         return ev;
@@ -247,6 +249,6 @@
   }
   const flipRecord = r => ({ ...r, first: 1 - r.first, winner: other(r.winner), init: r.init.map(([o, t, x, y]) => [1 - o, t, W - 1 - x, H - 1 - y]), acts: r.acts.map(flipAction) });
 
-  const api = { W, H, ZONE, COUNTS, TYPES: Object.keys(COUNTS), RANK, DIRS, isShip, strength, compare, inside, near, homeRows, grid, checkSetup, newGame, side, movesFor, fireDirs, defGroup, actor, askOptions, targets, apply, view, viewEvents, flipView, flipEvents, flipAction, stuck, upgrade, record, replay, rebuild, flipRecord };
+  const api = { W, H, ZONE, COUNTS, TYPES: Object.keys(COUNTS), RANK, DIRS, isShip, strength, compare, inside, near, homeRows, grid, checkSetup, newGame, side, movesFor, fireDirs, defGroup, actor, askOptions, targets, apply, view, viewEvents, flipView, flipEvents, flipAction, stuck, upgrade, onlyAnswer, record, replay, rebuild, flipRecord };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
