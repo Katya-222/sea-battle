@@ -67,6 +67,9 @@ main{display:grid;grid-template-columns:auto minmax(0,360px);justify-content:cen
 .pc.drag{z-index:8;transition:none}.pc.drag>i{box-shadow:0 8px 14px #0008}
 .hint{position:absolute;left:0;right:0;text-align:center;font-weight:600;font-size:clamp(13px,calc(var(--c)*.36),19px);pointer-events:none;padding:0 8px}
 .mk.to{background:#ffd53d2e}.mk.to::before{content:"";position:absolute;left:50%;top:50%;width:calc(var(--c)*.36);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:var(--yellow);box-shadow:0 1px 3px #0006}
+.mk.shot{z-index:6;display:grid;place-items:center;cursor:pointer}.mk.shot svg{position:relative;box-sizing:border-box;height:92%;width:auto;aspect-ratio:1;padding:3px;border-radius:50%;background:var(--red);fill:#fff;box-shadow:0 0 0 2px #fff,0 2px 6px #0008;transform:rotate(var(--r))}
+.mk.shot.far::before{content:"";position:absolute;left:calc(50% - 2px);top:50%;width:4px;height:150%;background:repeating-linear-gradient(#fff 0 5px,#0000 5px 9px);transform-origin:50% 0;transform:rotate(var(--r))}
+@media(hover:hover){.mk.shot:hover svg{background:#e5473f}}
 .mk.hov{z-index:7;border-radius:calc(var(--c)*.13);background:#ffd53d66;box-shadow:inset 0 0 0 3px var(--yellow)}
 .mk.cur{outline:3px dashed var(--white);outline-offset:-3px;z-index:6}
 .mk.was{background:#ffffff30;z-index:1}
@@ -212,7 +215,12 @@ html.rot{--W:100dvh;--H:100vw;--sl:env(safe-area-inset-top);--sr:env(safe-area-i
 <label class="opt"><input type="checkbox" id="confirm"> Ask me to confirm every move and question</label>
 <label class="opt" id="uprightOpt"><input type="checkbox" id="upright"> Let me play with the phone upright</label>
 <p><strong>Destroy both enemy forts to win.</strong> There is no other way to win. You can't see what the enemy pieces are until you ask them.</p>
-<h3>Your turn</h3>
+<h3>First, set up your fleet</h3>
+<ul><li>Both players start by placing all 51 pieces on the four rows nearest to them, wherever they like. Your opponent can't see what you put where.</li>
+<li>Your pieces wait in the tray at the top of the board. Drag them into your rows, or choose a piece and then a square. Short on time? Use “Place all for me” and swap pieces afterwards.</li>
+<li>Think ahead: forts can never move. Mines can only move beside a minesweeper, and torpedoes beside a torpedo boat. Ships of the same type are stronger side by side.</li>
+<li>When every piece is placed, press “Start game”, or “I’m ready” against a friend. A random draw decides who goes first.</li></ul>
+<h3>Then take turns</h3>
 <ul><li>Move one piece one square forward, back or sideways, never diagonally. You can also skip the move.</li>
 <li>Torpedo boats and submarines may move two squares.</li>
 <li>Then, if you like, one of your ships asks an enemy piece directly beside it: “Who are you?”</li>
@@ -227,7 +235,7 @@ html.rot{--W:100dvh;--H:100vw;--sl:env(safe-area-inset-top);--sr:env(safe-area-i
 <h3>Special pieces</h3>
 <ul><li><strong>Fort:</strong> never moves. Any ship that asks it destroys it.</li>
 <li><strong>Mine:</strong> destroys the ship that asks it, along with itself. Minesweepers remove it safely. It moves one square at a time, only while it is on one of the eight squares around a minesweeper, and only to another square around that same minesweeper. If the minesweeper leaves, the mine stays put until one comes back beside it.</li>
-<li><strong>Torpedo:</strong> moves like a mine, but around a torpedo boat. When its side touches one, it can be fired up to four squares in a straight line as your move. If it hits nothing, it runs four more squares at the start of each of your turns. It destroys the first piece it meets, yours included, and itself. If asked, it explodes like a mine, and minesweepers remove it safely. Once it is running, it can't be asked.</li>
+<li><strong>Torpedo:</strong> moves like a mine, but around a torpedo boat. When its side touches one, you can fire it up to four squares in a straight line as your move: select it, then choose a red arrow. If it hits nothing, it runs four more squares at the start of each of your turns. It destroys the first piece it meets, yours included, and itself. If asked, it explodes like a mine, and minesweepers remove it safely. Once it is running, it can't be asked.</li>
 <li><strong>Atomic bomb:</strong> destroys everything in a 5×5 square, yours included. It explodes if it is asked, hit by a torpedo or caught in the other bomb’s blast. You can also set it off as your move.</li></ul>
 <p>Only ships can ask.</p>
 <h3>On the board</h3>

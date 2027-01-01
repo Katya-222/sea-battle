@@ -100,6 +100,23 @@
     if (last) add(last, 'was');
     (cells || []).forEach(c => add(c, 'to')); if (cur) add(cur, 'cur');
   }
+  /* Where the fire arrows of torpedo s go: beside it or, if it could also move there, one square further out. A direction
+     where neither is free (the edge, one of your own pieces) has only its button. */
+  function shots(v, s) {
+    if (!s || s.t !== 'T' || v.phase !== 'move') return [];
+    const moves = E.movesFor(v, s), D = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    return E.fireDirs(v, s).flatMap(dir => {
+      const c = k => ({ x: s.x + D[dir][0] * k, y: s.y + D[dir][1] * k, dir, far: k > 1 }), a = c(1), b = c(2);
+      if (!moves.some(m => m.x === a.x && m.y === a.y)) return [a];
+      return E.inside(b.x, b.y) && !v.pieces.some(q => q.alive && q.o === ME && q.x === b.x && q.y === b.y) ? [b] : [];
+    });
+  }
+  function arrows(list) {
+    for (const c of list) {
+      const m = document.createElement('div'); m.className = 'mk shot' + (c.far ? ' far' : ''); m.style.setProperty('--r', c.dir * 90 + 'deg'); at(m, c.x, c.y);
+      m.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 9h-5v9H9v-9H4z"/></svg>'; sea.append(m);
+    }
+  }
   function place(el, x, y) {                                       // keep pop-ups inside the board
     sea.append(el);
     const c = sea.clientWidth / 15, r = sea.clientHeight / 12, w = el.offsetWidth, h = el.offsetHeight;
@@ -201,6 +218,7 @@
     let text = tg.length ? 'Move a piece, or click a flashing enemy piece to ask it.' : 'Click one of your pieces, then a marked square.';
     if (s && pend) return marks([pend]), sea.lastChild.classList.add('hov'), status('Move here?', `${cap(NAME[s.t][0])}: check the marked square.`, [btn('Move', () => act({ k: 'move', id: s.id, ...pend }), 'go'), btn('Cancel', () => { pend = null; refresh(); })]);
     if (s) { text = `${cap(NAME[s.t][0])}: ${TIP[s.t]}`; if (s.fly) text = 'This torpedo is running. It moves by itself.'; else if (s.t !== 'F' && !E.movesFor(v, s).length) text += s.t === 'T' || s.t === 'M' ? ` It can’t move now. ${s.t === 'T' ? 'A torpedo boat' : 'A minesweeper'} has to be on one of the 8 squares around it, with room to move.` : ' It can’t move from here now.'; }
+    const fire = shots(v, s); arrows(fire); if (fire.length) text = 'Torpedo: click a red arrow to fire it that way, or a marked square to move it.';
     status('Your turn', text, acts);
   }
 
@@ -290,6 +308,11 @@
     const v = match.view(); if (v.actor !== ME || v.winner !== null || v.phase === 'answer') return;
     closePop();
     const p = v.pieces.find(p => p.alive && p.x === x && p.y === y), s = sel !== null ? v.pieces[sel] : null;
+    const shot = shots(v, s).find(c => c.x === x && c.y === y);
+    if (shot && !drag) {
+      const go = () => act({ k: 'fire', id: s.id, dir: shot.dir });
+      return touch && store.get('sb-confirm') ? pop(x, y, 'Fire the torpedo this way?', [{ t: 'T', label: 'Fire', ids: [s.id], go }], true) : go();
+    }
     if (p && p.o !== ME) {
       const opts = E.askOptions(v, p); if (!opts.length) return;
       const go = id => act({ k: 'ask', id, target: p.id });
@@ -319,8 +342,9 @@
     const c = cellAt(p); if (!c || !touch) return c;
     if (mode === 'setup') return at2(c.x, c.y) || sel !== null ? c : closest(p, setup, .95) || c;
     const v = myTurn(); if (!v) return c;
-    const g = goals(v), t = E.targets(v, ME), hit = q => q.x === c.x && q.y === c.y;
-    if (g.some(hit) || t.some(hit) || v.pieces.some(q => q.alive && q.o === ME && hit(q))) return c;
+    const g = goals(v), t = E.targets(v, ME), f = shots(v, sel !== null ? v.pieces[sel] : null), hit = q => q.x === c.x && q.y === c.y;
+    if (g.some(hit) || f.some(hit) || t.some(hit) || v.pieces.some(q => q.alive && q.o === ME && hit(q))) return c;
+    if (f.length) { const q = closest(p, [...g, ...f], .7); if (q) return q; }
     return closest(p, g, 1.15) || closest(p, t, .8) || closest(p, v.phase === 'move' ? E.side(v, ME) : [], .95) || c;
   }
   function setZoom(z, cx = view.clientWidth / 2, cy = view.clientHeight / 2) {
