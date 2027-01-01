@@ -20,13 +20,26 @@
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
 
+  let delivering = false;
+  async function deliver() {                                       // finished games wait here until the server has them
+    if (delivering || !server) return; delivering = true;
+    try {
+      for (const g of store.get('sb-unsent') || []) {
+        const r = await fetch('api/game', { method: 'POST', headers: { 'content-type': 'application/json' }, body: g });
+        if (r.ok ? (await r.json()).saved !== true : r.status !== 400 && r.status !== 413) break;      // not now; try again later
+        store.set('sb-unsent', (store.get('sb-unsent') || []).filter(q => q !== g));
+      }
+    } catch { }
+    delivering = false;
+  }
+
   const THINK = 600;                                              // milliseconds
   class LocalMatch {
     constructor(state, level, onEvents, rec) { this.s = state; this.level = level; this.on = onEvents; this.ai = level === 'hard' ? AI.deep(level, Math.random, model) : AI.create(level, Math.random, model); this.off = false; this.rec = rec || null; E.upgrade(state, this.rec); }
     apply(a) { const ev = E.apply(this.s, a); if (this.rec) { this.rec.acts.push(a); if (this.s.winner !== null) this.keep(); } return ev; }
     keep() {                                                       // send the finished game to the server, once; games given up are not kept
-      const r = this.rec; if (!r || !server || r.sent || r.resumed || this.s.winner === null || r.acts.length < 40) return; r.sent = true; r.winner = this.s.winner;
-      fetch('api/game', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(r) }).catch(() => { });
+      const r = this.rec; if (!r || !(server || store.get('sb-server')) || r.sent || r.resumed || this.s.winner === null || r.acts.length < 40) return; r.sent = true; r.winner = this.s.winner;
+      store.set('sb-unsent', [...(store.get('sb-unsent') || []), JSON.stringify(r)].slice(-5)); deliver();
     }
     view() { return E.view(this.s, ME); }
     async send(a) {
@@ -51,23 +64,36 @@
   class OnlineMatch {                                             // one friend room; stays connected across rematches
     constructor(code, onEvents, key) {
       this.online = true; this.code = code; this.on = onEvents; this.v = null; this.off = false; this.queue = Promise.resolve(); this.info = { friend: false }; this.up = false; this.tries = 0;
-      this.keys = [key, (store.get('sb-keys') || {})[code], store.get('sb-token'), ...Object.values(store.get('sb-keys') || {}).reverse()].filter(Boolean); this.connect(); this.beat = setInterval(() => this.push({ t: 'ping' }), 45000);
+      this.keys = [key, (store.get('sb-keys') || {})[code], store.get('sb-token'), ...Object.values(store.get('sb-keys') || {}).reverse()].filter(Boolean); this.again = false; this.ticked = Date.now(); this.connect();
+      this.beat = setInterval(() => this.tick(), 1000);
     }
+    /* Everything sent here gets an answer. A phone that loses its signal is often not told, so silence counts as a lost connection. */
+    tick() {
+      const now = Date.now(), slept = now - this.ticked > 5000; this.ticked = now;
+      if (slept && this.due) this.due = now + 4000;                // the page was asleep: give the answer a moment to arrive
+      if (this.due && now > this.due) this.lost(); else if (this.up && !this.due && now - this.heard > 20000) this.push({ t: 'ping' });
+    }
+    wake() { if (this.off) return; if (!this.up) { this.tries = 0; this.connect(); } else { this.push({ t: 'ping' }); this.due = Date.now() + 4000; } }   // back on the page, or back online
     connect() {
-      const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/room/' + this.code);
-      ws.onopen = () => { this.up = true; this.tries = 0; this.push({ t: 'hello', keys: this.keys }); };
-      ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t !== 'pong') this.queue = this.queue.then(() => this.off ? 0 : online(this, m)).catch(e => console.error(e)); };
+      clearTimeout(this.retry); this.drop();
+      const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/room/' + this.code); this.due = Date.now() + 10000;
+      ws.onopen = () => { this.up = true; this.heard = Date.now(); this.push({ t: 'hello', keys: this.keys }); };
+      ws.onmessage = e => { this.heard = Date.now(); this.due = 0; this.tries = 0; const m = JSON.parse(e.data); if (m.t !== 'pong') this.queue = this.queue.then(() => this.off ? 0 : online(this, m)).catch(e => console.error(e)); };
       ws.onclose = e => {
-        if (this.off) return; this.up = false;
-        if (e.code === 4001 || e.code === 4004) return roomGone(e.code === 4001 ? 'That room already has two players.' : 'That room doesn’t exist any more.');
-        ++this.tries;
-        this.queue.then(() => { if (!busy) refresh(); }); setTimeout(() => { if (!this.off) this.connect(); }, Math.min(8000, 500 * 2 ** this.tries));
+        if (e.code === 4001 || e.code === 4004) { this.up = false; return roomGone(e.code === 4001 ? 'That room already has two players.' : 'That room doesn’t exist any more.'); }
+        this.lost();
       };
     }
-    push(m) { if (this.ws.readyState === 1) { this.ws.send(JSON.stringify(m)); return true; } return false; }
+    drop() { const ws = this.ws; if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; try { ws.close(1000); } catch { } } }
+    lost() {
+      if (this.off) return; this.drop(); this.up = false; this.due = 0; ++this.tries;
+      this.queue = this.queue.then(() => { if (this.off || this.up) return; busy = false; refresh(); }).catch(e => console.error(e));   // a move without an answer: the server knows whether it counted
+      clearTimeout(this.retry); this.retry = setTimeout(() => { if (!this.off) this.connect(); }, Math.min(8000, 500 * 2 ** this.tries));
+    }
+    push(m) { if (this.ws.readyState !== 1) return false; this.ws.send(JSON.stringify(m)); this.due ||= Date.now() + 8000; return true; }
     view() { return this.v; }
-    send(a) { if (!this.push({ t: 'act', a })) busy = false; }
-    close(leave) { if (leave) this.push({ t: 'leave' }); this.off = true; clearInterval(this.beat); this.ws.close(1000); }
+    send(a) { if (!this.push({ t: 'act', a })) this.lost(); }
+    close() { this.off = true; clearInterval(this.beat); clearTimeout(this.retry); this.drop(); }
   }
 
   let server = false, model = null, room = null;                  // room: the OnlineMatch, also while setting up
@@ -169,7 +195,10 @@
   }
   function note(text, who) { log.push([text, who]); if (log.length > 300) log.shift(); showLog(); }
   function showLog() { $('log').replaceChildren(...log.map(([t, w]) => { const li = document.createElement('li'); li.className = w; li.textContent = t; return li; })); $('log').scrollTop = 1e6; }
-  const save = () => { if (room) return; const g = snapshot(); store.set('sb-game', g); };
+  /* Fleets being placed in friend rooms, so a reload or a lost connection doesn't clear them. `again`: placed after "Play again". */
+  const drafts = { get: code => (store.get('sb-drafts') || {})[code], set(code, d) { const all = store.get('sb-drafts') || {}; delete all[code]; if (d) all[code] = d; store.set('sb-drafts', Object.fromEntries(Object.entries(all).slice(-10))); } };
+  const fleetList = () => setup.map(({ t, x, y }) => ({ t, x, y }));
+  const save = () => { if (room) { if (mode === 'setup') drafts.set(room.code, setup.some(placed) ? { list: fleetList(), again: room.again } : null); return; } const g = snapshot(); store.set('sb-game', g); };
   const snapshot = () => mode === 'setup' ? { mode, v: 2, setup, level } : { mode, state: match.s, level: match.level, rec: match.rec, log, last };
 
   /* ---------- the current situation ---------- */
@@ -213,9 +242,9 @@
       return;
     }
     if (v.phase === 'ask') return status('Ask or end turn', 'Click a flashing enemy piece to ask it, or end your turn.', [btn('End turn', () => act({ k: 'end' }), 'go')]);
-    const acts = [btn('Skip turn', () => act({ k: 'end' }))];
-    if (s && s.t === 'T') E.fireDirs(v, s).forEach(d => acts.unshift(btn('Fire ' + ['up', 'right', 'down', 'left'][d], () => act({ k: 'fire', id: s.id, dir: d }), 'fire')));
-    if (s && s.t === 'A') acts.unshift(btn('Detonate', () => act({ k: 'bomb', id: s.id }), 'fire'));
+    const skip = () => act({ k: 'end' }), acts = [btn('Skip turn', () => store.get('sb-confirm') ? status('Skip your turn?', 'Your opponent plays next.', [btn('Skip turn', skip, 'go'), btn('Cancel', refresh)]) : skip())];
+    if (s && s.t === 'T') E.fireDirs(v, s).forEach(d => acts.unshift(btn('Fire ' + ['up', 'right', 'down', 'left'][d], () => { const go = () => act({ k: 'fire', id: s.id, dir: d }); store.get('sb-confirm') ? pop(s.x, s.y, `Fire the torpedo ${['up', 'right', 'down', 'left'][d]}?`, [{ t: 'T', label: 'Fire', ids: [s.id], go }], true) : go(); }, 'fire')));
+    if (s && s.t === 'A') acts.unshift(btn('Detonate', () => pop(s.x, s.y, 'Detonate the bomb? Every outlined piece will be destroyed.', [{ t: 'A', label: 'Detonate', ids: v.pieces.filter(p => p.alive && Math.abs(p.x - s.x) < 3 && Math.abs(p.y - s.y) < 3).map(p => p.id), go: () => act({ k: 'bomb', id: s.id }) }], true), 'fire'));
     let text = tg.length ? 'Move a piece, or click a flashing enemy piece to ask it.' : 'Click one of your pieces, then a marked square.';
     if (s && pend) return marks([pend]), sea.lastChild.classList.add('hov'), status('Move here?', `${cap(NAME[s.t][0])}: check the marked square.`, [btn('Move', () => act({ k: 'move', id: s.id, ...pend }), 'go'), btn('Cancel', () => { pend = null; refresh(); })]);
     if (s) { text = `${cap(NAME[s.t][0])}: ${TIP[s.t]}`; if (s.fly) text = 'This torpedo is running. It moves by itself.'; else if (s.t !== 'F' && !E.movesFor(v, s).length) text += s.t === 'T' || s.t === 'M' ? ` It can’t move now. ${s.t === 'T' ? 'A torpedo boat' : 'A minesweeper'} has to be on one of the 8 squares around it, with room to move.` : ' It can’t move from here now.'; }
@@ -312,12 +341,12 @@
     const shot = shots(v, s).find(c => c.x === x && c.y === y);
     if (shot && !drag) {
       const go = () => act({ k: 'fire', id: s.id, dir: shot.dir });
-      return touch && store.get('sb-confirm') ? pop(x, y, 'Fire the torpedo this way?', [{ t: 'T', label: 'Fire', ids: [s.id], go }], true) : go();
+      return store.get('sb-confirm') ? pop(x, y, 'Fire the torpedo this way?', [{ t: 'T', label: 'Fire', ids: [s.id], go }], true) : go();
     }
     if (p && p.o !== ME) {
       const opts = E.askOptions(v, p); if (!opts.length) return;
       const go = id => act({ k: 'ask', id, target: p.id });
-      if (opts.length === 1 && !(touch && store.get('sb-confirm'))) return go(opts[0].id);                // only one ship can ask, so just ask
+      if (opts.length === 1 && !store.get('sb-confirm')) return go(opts[0].id);                // only one ship can ask, so just ask
       return pop(x, y, p.t ? `Which ship asks this ${NAME[p.t][0]}?` : 'Which ship asks?', opts.map(o => {
         const q = v.pieces[o.id], side = q.y < p.y ? 'above' : q.y > p.y ? 'below' : q.x < p.x ? 'on the left' : 'on the right';
         return { t: o.t, label: `${cap(NAME[o.t][0])} ${side}${o.n > 1 ? `, in a group of ${o.n}` : ''}`, ids: E.defGroup(v, q).map(g => g.id), go: () => go(o.id) };
@@ -450,7 +479,7 @@
   /* ---------- playing a friend ---------- */
   const foe = () => match?.online ? 'your friend' : 'the computer';
   const friendNote = () => match?.online ? match.info.friendReady ? ' Your friend is ready for another game.' : '' : '';
-  const again = () => match.online ? [btn('Play again', () => { match = null; mode = 'setup'; busy = false; log = []; last = null; clearBoard(); newSetup(); }, 'go'), btn('Close', goHome)] : [btn('New game', reset, 'go')];
+  const again = () => match.online ? [btn('Play again', () => { room.again = true; match = null; mode = 'setup'; busy = false; log = []; last = null; clearBoard(); newSetup(); }, 'go'), btn('Close', goHome)] : [btn('New game', reset, 'go')];
   let mine = [];                                                  // this browser's friend games, from the server
   async function loadGames() {
     if (!server) return;
@@ -523,16 +552,17 @@
     if (r.ask) { $('loadNote').textContent = 'That game is still running, and a copy would give away where your friend’s pieces are. I’ve asked them. When they agree in the game, open this file again.'; return; }
     if (r.error) { $('loadNote').textContent = r.error; return; }
     $('load').close(); if (r.code) return enter(r.code, r.key);
-    if (room) { room.close(false); room = null; history.replaceState(null, '', location.pathname); }
+    if (room) { room.close(); room = null; history.replaceState(null, '', location.pathname); }
     if (match && !match.online) match.off = true;
     match = null; log = []; last = null; r.story.forEach(tell); note('Opened from a file.', 'sys'); level = $('loadLevel').value; begin(r.state, level, r.rec); save();
   };
   function enter(code, key) {
-    if (room) room.close(false); if (match && !match.online) match.off = true;
-    match = null; mode = 'setup'; busy = false; log = []; last = null; asking = false; clearBoard(); closePop(); room = new OnlineMatch(code, onEvents, key); history.replaceState(null, '', '#' + code); newSetup(); if (sideways.matches && !key) setTimeout(() => { if (room && mode === 'setup' && !room.info.joined) drawer(true); }, 700);
+    const old = drafts.get(code), list = old ? old.list : mode === 'setup' && !room && setup.some(placed) ? fleetList() : HOME;   // bring along what is already placed
+    if (room) room.close(); if (match && !match.online) match.off = true;
+    match = null; mode = 'setup'; busy = false; log = []; last = null; asking = false; clearBoard(); closePop(); room = new OnlineMatch(code, onEvents, key); room.again = !!old?.again; history.replaceState(null, '', '#' + code); useSetup(list); if (sideways.matches && !key) setTimeout(() => { if (room && mode === 'setup' && !room.info.joined) drawer(true); }, 700);
   }
   /* Put the friend game aside and go back to the computer game or the setup. Nothing is lost. */
-  function goHome() { if (room) { room.close(false); room = null; } match = null; busy = false; log = []; last = null; clearBoard(); closePop(); history.replaceState(null, '', location.pathname); boot(null); loadGames(); }
+  function goHome() { if (room) { room.close(); room = null; } match = null; busy = false; log = []; last = null; clearBoard(); closePop(); history.replaceState(null, '', location.pathname); boot(null); loadGames(); }
   function roomGone(text) { goHome(); $('noGames').hidden = true; openFriends(); $('friendNote').textContent = text; }
   function roomSetup(left, s, old) {
     const i = room.info, box = document.createElement('div'); box.className = 'friend';
@@ -541,16 +571,18 @@
     const p = document.createElement('small'); p.id = 'friendState';
     p.textContent = !room.up ? 'Connecting…' : !i.joined ? 'Send the link, or tell your friend the code. You can place your fleet while you wait.' : !i.friend ? 'Your friend has left the page.' : i.friendReady ? 'Your friend is ready.' : 'Your friend is here and placing their fleet.'; box.append(p);
     if (i.ready) return status('Fleet ready', i.friend ? 'Waiting for your friend to finish placing their fleet.' : 'Waiting for your friend.', [btn('Change my fleet', () => room.push({ t: 'setup', list: null })), more(btn('Close', goHome)), more(box)]);
-    const go = btn('I’m ready', () => { if (!E.checkSetup(ME, setup)) return; sel = null; const list = setup.map(({ t, x, y }) => ({ t, x, y })); store.set('sb-setup', list); room.push({ t: 'setup', list }); }, 'go'); go.disabled = left > 0 || !room.up;
+    const go = btn('I’m ready', () => { if (!E.checkSetup(ME, setup)) return; sel = null; const list = fleetList(); store.set('sb-setup', list); room.push({ t: 'setup', list }); }, 'go'); go.disabled = left > 0 || !room.up;
     status(left ? `${left} piece${left > 1 ? 's' : ''} to place` : 'Fleet placed', s ? `${cap(NAME[s.t][0])}: ${TIP[s.t]}` : 'Place your fleet, then press “I’m ready”.',
       [...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => useSetup(old)))] : []), go, more(btn('Close', goHome)), more(box)]);
   }
+  const same = list => { const k = l => l.map(p => p.t + p.x + ',' + p.y).sort().join(); return k(list) === k(setup); };
   async function online(m, msg) {                                 // messages from the server, one at a time
     if (m !== room) return;
-    if (msg.t === 'room') { const was = m.info; m.info = msg; if (msg.copyAsk && !was.copyAsk) note('Your friend is asking you something. See the room panel below.', 'sys'); if (msg.key) { const k = store.get('sb-keys') || {}; k[m.code] = msg.key; store.set('sb-keys', k); m.keys = [msg.key]; } if (mode === 'play' && was.friend && !msg.friend) note('Your friend left the page.', 'sys'); if (!busy) refresh(); }
+    if (msg.t === 'room') { const was = m.info; m.info = msg; if (msg.copyAsk && !was.copyAsk) note('Your friend is asking you something. See the room panel below.', 'sys'); if (msg.key) { const k = store.get('sb-keys') || {}; k[m.code] = msg.key; store.set('sb-keys', k); m.keys = [msg.key]; } if (mode === 'setup' && msg.fleet && !same(msg.fleet)) useSetup(msg.fleet); if (mode === 'play' && was.friend && !msg.friend) note('Your friend left the page.', 'sys'); if (!busy) refresh(); }
     else if (msg.t === 'left') { note('Your friend left the room.', 'sys'); if (mode === 'play') { match = null; mode = 'setup'; busy = false; last = null; clearBoard(); closePop(); newSetup(); } }
-    else if (msg.t === 'start') { m.v = msg.view; m.info.ready = m.info.friendReady = false; closePop(); clearBoard(); mode = 'play'; match = m; busy = false; last = null; log = []; note(msg.view.turn === ME ? 'You won the toss and go first.' : 'Your friend won the toss and goes first.', 'sys'); refresh(); }
-    else if (msg.t === 'sync') { m.v = msg.view; busy = false; closePop(); if (mode !== 'play') { clearBoard(); mode = 'play'; match = m; log = []; (msg.story || []).forEach(tell); note('You’re back in the game.', 'sys'); } refresh(); }
+    else if (msg.t === 'start') { m.v = msg.view; m.again = false; drafts.set(m.code, null); m.info.ready = m.info.friendReady = false; closePop(); clearBoard(); mode = 'play'; match = m; busy = false; last = null; log = []; note(msg.view.turn === ME ? 'You won the toss and go first.' : 'Your friend won the toss and goes first.', 'sys'); refresh(); }
+    else if (msg.t === 'sync' && mode === 'setup' && !m.info.live && (m.again || m.info.ready)) { m.again = true; save(); refresh(); }   // placing a fleet for the next game: stay there
+    else if (msg.t === 'sync') { m.v = msg.view; m.again = false; drafts.set(m.code, null); busy = false; closePop(); if (mode !== 'play') { clearBoard(); mode = 'play'; match = m; log = []; (msg.story || []).forEach(tell); note('You’re back in the game.', 'sys'); } refresh(); }
     else if (msg.t === 'file') giveFile(msg.name, msg.file);
     else if (msg.t === 'copied') note(msg.ok ? 'Your friend agreed. You can open the file with someone else now.' : 'Your friend said no to a copy with someone else.', 'sys');
     else if (msg.t === 'events' && match === m) { m.v = msg.view; await onEvents(msg.ev); }
@@ -577,16 +609,18 @@
   /* Is there a server behind this page? Then offer friend games and use the latest trained computer. */
   async function findServer() {
     if (!/^http/.test(location.protocol)) return;
-    try { const r = await fetch('api/model'); if (!r.ok || !/json/.test(r.headers.get('content-type'))) return; const m = await r.json(); server = true; model = m && m.version ? m : null; } catch { return; }
+    try { const r = await fetch('api/model'); if (!r.ok || !/json/.test(r.headers.get('content-type'))) return; const m = await r.json(); server = true; store.set('sb-server', true); model = m && m.version ? m : null; } catch { return; }
+    deliver();
     $('bFriends').hidden = false; await loadGames();                // also renews the cookie that recognises this browser
     const open = () => { const m = location.hash.match(/^#([a-z]{5})(?:-([a-z0-9]{16,64}))?$/i); if (m && (m[2] || m[1].toUpperCase() !== room?.code)) { enter(m[1].toUpperCase(), m[2]); return true; } };
     if (!open() && mode === 'setup') refresh();
     addEventListener('hashchange', open);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadGames(); if (room && !room.up && !room.off) { room.tries = 0; } } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadGames(); deliver(); room?.wake(); } });
   }
   if (sideways.matches) $('drawer').prepend(head);
   const hot = window.claude?.hot;
   hot?.snapshot?.(snapshot);
   if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+  addEventListener('online', () => { if (!server) return findServer(); deliver(); room?.wake(); });
   findServer();
 }

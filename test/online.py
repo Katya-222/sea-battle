@@ -34,7 +34,7 @@ with sync_playwright() as p:
         elif a['k']=='ask': click(g,*P[a['target']])
         elif a['k']=='end': g.locator('#acts button',has_text='turn').last.click(timeout=800)
         elif a['k']=='fire': click(g,*P[a['id']]); g.locator('#acts button',has_text=['up','right','down','left'][a['dir']]).click(timeout=800)
-        elif a['k']=='bomb': click(g,*P[a['id']]); g.click('text=Detonate',timeout=800)
+        elif a['k']=='bomb': click(g,*P[a['id']]); g.click('#acts >> text=Detonate',timeout=800); g.click('#pop >> text=Detonate',timeout=800)
         return a['k']
     n=0; t0=time.time(); shot=0; LT=None; LTT=t0
     for g in(A,B): g.evaluate('SPEED=.02')
