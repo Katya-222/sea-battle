@@ -5,8 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#072d37"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Sea Battle"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.json"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Stencil+One&family=Barlow:wght@400;500;600;700&display=swap">
+<meta name="description" content="Hide your fleet, find out what the enemy is hiding, and destroy both forts. Play a friend or the computer, free and without an account.">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Sea Battle"><meta property="og:title" content="Sea Battle: play a friend"><meta property="og:description" content="Hide your fleet, find out what the enemy is hiding, and destroy both forts. Free and without an account.">
+<meta property="og:url" content="https://sea-battle.app/"><meta property="og:image" content="https://sea-battle.app/preview.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A sea board with white and red game pieces"><meta name="twitter:card" content="summary_large_image">
 <style>
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-400.woff2) format('woff2')}@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(fonts/barlow-500.woff2) format('woff2')}@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-600.woff2) format('woff2')}@font-face{font-family:Barlow;font-weight:700;font-display:swap;src:url(fonts/barlow-700.woff2) format('woff2')}@font-face{font-family:"Saira Stencil One";font-display:swap;src:url(fonts/saira-stencil-one.woff2) format('woff2')}
 :root{--page:#0a3a46;--deep:#072d37;--sea:#1c7d90;--sea2:#2a93a4;--line:#ffffff2e;--ink:#08303a;--white:#fff;--soft:#c3dfe4;--red:#d2322b;--red2:#a3211d;--yellow:#ffd53d}
 /* one colour per ship, strongest first: red, orange, yellow, green, blue, indigo, violet */
 .t-BB{--k:#b3161b}.t-CR{--k:#d05a00}.t-DD{--k:#a67c00}.t-FR{--k:#1d7a2f}.t-TB{--k:#0b67b8}.t-MS{--k:#352f94}.t-SB{--k:#8f2590}
@@ -14,6 +17,7 @@ html:not(.phone) #uprightOpt{display:none}
 .chip{display:inline-grid;place-items:center;flex:none;width:40px;height:26px;border-radius:4px;background:#fff;color:var(--k,var(--ink))}.chip svg{width:32px;display:block}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;color-scheme:dark;background:var(--page);color:var(--white);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip}
+#sHead,#games b{overflow-wrap:anywhere}
 h1,h2{font-family:"Saira Stencil One",Barlow,sans-serif;font-weight:400;line-height:1.05;margin:0}
 button,select{font:600 16px/1.2 Barlow,system-ui,sans-serif;min-height:44px;border-radius:6px;border:2px solid var(--soft);background:transparent;color:var(--white);padding:8px 16px;cursor:pointer}
 button,select,input,summary{touch-action:manipulation}
@@ -129,7 +133,7 @@ dialog::backdrop{background:#031c23cc}
 dialog button{color:var(--ink);border-color:var(--ink)}
 .rk{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.rk span{flex:1 1 108px;text-align:center;background:#eaf4f6;border-radius:6px;padding:8px 4px;font-size:14px;font-weight:600}.rk svg{color:var(--k);width:44px;display:block;margin:auto}
 #friends{width:min(520px,calc(100vw - 24px))}#games{list-style:none;padding:0;margin:8px 0}#games li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #0002}
-#friends .go{color:var(--ink)}#join{display:flex;gap:8px;margin-top:10px}#code{flex:1;font:600 16px Barlow,system-ui,sans-serif;text-transform:uppercase;border:2px solid var(--ink);border-radius:6px;padding:8px 10px;min-height:44px}#code::placeholder{text-transform:none}
+#friends .go{color:var(--ink)}#games li div{display:flex;gap:8px;flex:none;flex-wrap:wrap;justify-content:flex-end}#name{width:100%;font:600 16px Barlow,system-ui,sans-serif;border:2px solid var(--ink);border-radius:6px;padding:8px 10px;min-height:44px;background:#fff;color:var(--ink)}#bell p{margin:0 0 8px}#join{display:flex;gap:8px;margin-top:10px}#code{flex:1;font:600 16px Barlow,system-ui,sans-serif;border:2px solid var(--ink);border-radius:6px;padding:8px 10px;min-height:44px}#code::placeholder{text-transform:none}
 #invite{width:100%}#friendNote{color:var(--red2);font-weight:600}#friendNote:empty{display:none}
 label.opt{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}label.opt input{width:22px;height:22px;accent-color:var(--ink)}
 #room{background:var(--deep);border-radius:8px;padding:4px 16px}#room summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}#room summary::after{content:"Save or return";margin-left:auto;color:var(--soft);font-weight:500}#room p{margin:0 0 10px;font-size:15px;color:var(--soft)}#room button{margin:0 8px 12px 0}
@@ -192,11 +196,14 @@ html.rot{--W:100dvh;--H:100vw;--sl:env(safe-area-inset-top);--sr:env(safe-area-i
 <p id="noGames">Your games against friends will be listed here, so you can always come back to them.</p>
 <h3>New game</h3>
 <button id="invite" class="go">Create invite link</button>
-<form id="join"><input id="code" maxlength="5" placeholder="Room code" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Join</button></form>
+<form id="join"><input id="code" placeholder="Room code or link" aria-label="Room code, invite link or return link" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Join</button></form>
+<h3>Your name</h3>
+<input id="name" maxlength="20" placeholder="Shown to your friends" aria-label="Your name, shown to your friends" autocomplete="given-name" enterkeyhint="done">
+<h3>Notifications</h3><div id="bell"></div>
 <h3>Saved game</h3>
 <p>Continue from a file you saved, from any turn, with the same friend or someone new. Your friend is recognised by their browser or their return link.</p>
 <button id="openFile">Open a game file</button>
-<p>Games are saved after every move and don’t expire. Finished games are kept without names. The computer trains on them, and its makers may look at them to find its mistakes.</p>
+<p>Games are saved after every move and don’t expire. Your name is only kept with your rooms and shown to your friends. Finished games are kept for training without names. The computer trains on them, and its makers may look at them to find its mistakes.</p>
 </div></dialog>
 <input type="file" id="file" hidden aria-label="Saved game file">
 <style>#load{width:min(560px,calc(100vw - 24px))}#loadNote{color:var(--red2);font-weight:600}#loadNote:empty{display:none}#mini{position:relative;width:100%;aspect-ratio:15/12;border-radius:8px;overflow:hidden;margin:10px 0}#mini{--c:min(34px,calc((100vw - 56px)/15))}#mini .pc b{display:none}#mini .pc svg{width:98%}

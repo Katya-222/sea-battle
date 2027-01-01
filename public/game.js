@@ -73,11 +73,12 @@
       if (slept && this.due) this.due = now + 4000;                // the page was asleep: give the answer a moment to arrive
       if (this.due && now > this.due) this.lost(); else if (this.up && !this.due && now - this.heard > 20000) this.push({ t: 'ping' });
     }
-    wake() { if (this.off) return; if (!this.up) { this.tries = 0; this.connect(); } else { this.push({ t: 'ping' }); this.due = Date.now() + 4000; } }   // back on the page, or back online
+    hide() { if (this.up && !this.off) { this.push({ t: 'away', on: true }); this.due = 0; } }   // in the background: notifications may come now
+    wake() { if (this.off) return; if (!this.up) { this.tries = 0; this.connect(); } else { this.push({ t: 'away', on: false }); this.due = Date.now() + 4000; } }   // back on the page, or back online
     connect() {
       clearTimeout(this.retry); this.drop();
       const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/room/' + this.code); this.due = Date.now() + 10000;
-      ws.onopen = () => { this.up = true; this.heard = Date.now(); this.push({ t: 'hello', keys: this.keys }); };
+      ws.onopen = () => { this.up = true; this.heard = Date.now(); this.push({ t: 'hello', keys: this.keys, name: store.get('sb-name') || '', away: document.hidden }); };
       ws.onmessage = e => { this.heard = Date.now(); this.due = 0; this.tries = 0; const m = JSON.parse(e.data); if (m.t !== 'pong') this.queue = this.queue.then(() => this.off ? 0 : online(this, m)).catch(e => console.error(e)); };
       ws.onclose = e => {
         if (e.code === 4001 || e.code === 4004) { this.up = false; return roomGone(e.code === 4001 ? 'That room already has two players.' : 'That room doesn’t exist any more.'); }
@@ -183,7 +184,9 @@
   const more = b => { b.more = true; return b; };                  // on a sideways phone this one goes in the drawer
   const drawer = on => { document.querySelector('aside').classList.toggle('open', on); $('bMore').setAttribute('aria-expanded', on); };
   const dot = () => $('bMore').classList.toggle('dot', $('bFriends').classList.contains('go') || !!(room && (room.info.copyAsk || (mode === 'setup' && !room.info.joined))));
+  const called = t => { const n = room?.info.name; return n ? t.replace(/\b[Yy]our friend\b|\bFriend(?=’s turn)/g, () => n) : t; };   // the friend's name, once they have given one
   function status(h, t, acts = []) {
+    h = called(h); t = called(t);
     document.title = (mode === 'play' && /^(Your turn|“Who|Which)/.test(h) ? '● ' : '') + 'Sea Battle';
     $('bNew').textContent = room ? 'Close' : Date.now() - sure < 4000 ? 'Abandon game?' : 'New game'; roomInfo();
     $('sHead').textContent = h; $('sText').textContent = matchMedia('(pointer:coarse)').matches ? t.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap') : t; $('dText').textContent = $('sText').textContent; const extra = b => sideways.matches && b.more; $('acts').replaceChildren(...acts.filter(b => !extra(b))); $('extra').replaceChildren(...acts.filter(extra)); dot();
@@ -199,7 +202,7 @@
     $('pick').innerHTML = on ? chip(on) + cap(NAME[on][0]) : '';
     $('fleet').tBodies[0].innerHTML = TYPES.map(t => { const a = left(0, t), b = left(1, t); return `<tr${t === on ? ' class="on" aria-current="true"' : ''}><td>${chip(t)}<span>${cap(NAME[t][0])}</span></td><td class="${a ? '' : 'no'}">${a}</td><td class="${b ? '' : 'no'}">${b}</td></tr>`; }).join('');
   }
-  function note(text, who) { log.push([text, who]); if (log.length > 300) log.shift(); showLog(); }
+  function note(text, who) { log.push([called(text), who]); if (log.length > 300) log.shift(); showLog(); }
   function showLog() { $('log').replaceChildren(...log.map(([t, w]) => { const li = document.createElement('li'); li.className = w; li.textContent = t; return li; })); $('log').scrollTop = 1e6; }
   /* Fleets being placed in friend rooms, so a reload or a lost connection doesn't clear them. `again`: placed after "Play again". */
   const drafts = { get: code => (store.get('sb-drafts') || {})[code], set(code, d) { const all = store.get('sb-drafts') || {}; delete all[code]; if (d) all[code] = d; store.set('sb-drafts', Object.fromEntries(Object.entries(all).slice(-10))); } };
@@ -232,15 +235,15 @@
       return status(v.winner === 'draw' ? 'It’s a draw' : v.winner === ME ? 'You win!' : `${cap(foe())} wins`, t + ' All pieces are now face up.' + friendNote(), again());
     }
     if (match.online && !match.up) return status('Reconnecting…', 'The connection dropped. Your game is safe on the server.');
-    if (match.online && !match.info.joined && !my) return status('Friend’s turn', 'Send your friend the invite link. They’ll take over the other side.', [copier('Copy invite link', inviteLink())]);
-    if (match.online && !match.info.friend && !my) return status('Friend’s turn', 'Your friend isn’t here right now. You can close this page: the game is saved, and you’ll find it under Friends.');
+    if (match.online && !match.info.joined && !my) return status('Friend’s turn', 'Send your friend the invite link. They’ll take over the other side.', [copier('Copy invite link', inviteLink()), ...bell()]);
+    if (match.online && !match.info.friend && !my) return status('Friend’s turn', 'Your friend isn’t here right now. You can close this page: the game is saved, and you’ll find it under Friends.', bell());
     const fleetLeft = o => E.TYPES.filter(t => E.isShip(t) || t === 'A').some(t => v.pieces.filter(p => p.o === o && !p.alive && p.t === t).length < E.COUNTS[t]) || v.pieces.some(p => p.o === o && p.alive && p.fly);
     if (!fleetLeft(ME) && !fleetLeft(1) && !busy) return status('Stalemate', 'Neither side has a ship or bomb left, so no more forts can be taken. Nobody wins this one.' + friendNote(), again());
     if (my && v.phase !== 'answer' && !fleetLeft(ME)) {       // a question about a fort or mine still has to be answered
       const m = match; setTimeout(() => m === match && !busy && match.view().phase !== 'answer' && act({ k: 'end' }), 500);   // nothing can move, so pass for the player
       return status('Your turn', 'You have no ships left, so your turns are skipped.');
     }
-    if (!my) return status(v.actor === ME ? 'Your turn' : match.online ? 'Friend’s turn' : 'Computer’s turn', '…');
+    if (!my) return status(v.actor === ME ? 'Your turn' : match.online ? 'Friend’s turn' : 'Computer’s turn', '…', match.online && !busy ? bell() : []);
     if (v.phase === 'answer') {
       const d = v.pieces[v.q.target], g = E.defGroup(v, d).slice(0, v.q.max);
       status('“Who are you?”', g.length > 1 ? `${cap(foe())} is asking one of your grouped ships. Choose how many ships to name. Only those are at stake.` : `${cap(foe())} is asking one of your pieces.`);
@@ -515,17 +518,55 @@
   function listGames() {
     $('games').replaceChildren(...mine.map(g => {
       const li = document.createElement('li'), t = document.createElement('span'), b = document.createElement('b');
-      b.textContent = g.stage === 'playing' ? g.yours ? 'Your turn' : 'Friend’s turn' : g.stage === 'over' ? g.won === true ? 'You won' : g.won === false ? 'Your friend won' : 'Draw' : g.stage === 'stalemate' ? 'Stalemate' : 'Not started';
-      t.append(b, ` Room ${g.code}, ${g.turns ? `turn ${g.turns}, ` : ''}${ago(g.at)}`); li.append(t, btn('Open', () => { $('friends').close(); enter(g.code); }, g.stage === 'playing' && g.yours ? 'go' : '')); return li;
+      const they = g.name || 'Your friend', live = g.stage === 'playing';
+      b.textContent = live ? g.yours ? 'Your turn' : (g.name || 'Friend') + '’s turn' : g.stage === 'over' ? g.won === true ? 'You won' : g.won === false ? they + ' won' : 'Draw' : g.stage === 'stalemate' ? 'Stalemate' : 'Not started';
+      t.append(b, ` ${g.name ? g.name + ', room' : 'Room'} ${g.code}, ${g.turns ? `turn ${g.turns}, ` : ''}${ago(g.at)}`);
+      const acts = document.createElement('div'); acts.append(btn('Open', () => { $('friends').close(); enter(g.code); }, live && g.yours ? 'go' : ''));
+      if (!live && g.code !== room?.code) { let sure = false; const x = btn('Remove', async () => {       // running games can't be removed
+        if (!sure) { sure = true; x.textContent = 'Really remove?'; setTimeout(() => { sure = false; x.textContent = 'Remove'; }, 4000); return; }
+        x.disabled = true; try { await fetch('api/forget', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: g.code }) }); const k = store.get('sb-keys') || {}; delete k[g.code]; store.set('sb-keys', k); drafts.set(g.code, null); } catch { } loadGames();
+      }); acts.append(x); }
+      li.append(t, acts); return li;
     }));
     $('noGames').hidden = mine.length > 0;
   }
-  function openFriends() { listGames(); $('friends').showModal(); loadGames(); }
+  function openFriends() { bellRow(); listGames(); $('friends').showModal(); loadGames(); }
   $('bFriends').onclick = openFriends;
   $('invite').onclick = async e => { const b = e.currentTarget; b.disabled = true; try { const r = await fetch('api/room', { method: 'POST' }), c = (await r.json()).code; if (!c) throw 0; $('friends').close(); enter(c); b.textContent = 'Create invite link'; } catch { b.textContent = 'Try again'; } b.disabled = false; };
-  $('join').onsubmit = e => { e.preventDefault(); const c = $('code').value.trim().toUpperCase(); if (/^[A-Z]{5}$/.test(c)) { $('friends').close(); enter(c); } };
+  $('join').onsubmit = e => { e.preventDefault(); const m = $('code').value.trim().match(/(?:^|#)([a-z]{5})(?:-([a-z0-9]{16,64}))?$/i); if (!m) { $('friendNote').textContent = 'That isn’t a room code or a link to a game.'; return; } $('code').value = ''; $('friends').close(); enter(m[1].toUpperCase(), m[2]?.toLowerCase()); };
+  $('name').value = store.get('sb-name') || ''; $('name').onchange = () => { const n = $('name').value.trim(); store.set('sb-name', n); room?.push({ t: 'name', name: n }); if (!busy) refresh(); };
   const copier = (label, text) => { const c = btn(label, async () => { try { await navigator.clipboard.writeText(text); c.textContent = 'Copied'; } catch { c.textContent = text; c.style.overflowWrap = 'anywhere'; } }); return c; };
   const inviteLink = () => location.origin + '/#' + room.code;
+  /* ---------- notifications: "it's your turn" while this page is closed or in the background ---------- */
+  const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const pushing = () => !canPush ? 'no' : Notification.permission === 'denied' ? 'blocked' : store.get('sb-push') && Notification.permission === 'granted' ? 'on' : 'off';
+  const tellPush = endpoint => fetch('api/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint }) }).then(r => { if (!r.ok) throw 0; });
+  let pushNote = '';
+  async function pushOn(quiet) {
+    pushNote = '';
+    try {
+      if (!quiet && await Notification.requestPermission() !== 'granted') throw 1;
+      await navigator.serviceWorker.register('sw.js'); const reg = await navigator.serviceWorker.ready, key = (await (await fetch('api/push')).json()).key;
+      const ask = () => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
+      let sub; try { sub = await ask(); } catch (e) { const old = await reg.pushManager.getSubscription(); if (!old) throw e; await old.unsubscribe(); sub = await ask(); }
+      await tellPush(sub.endpoint); store.set('sb-push', true);
+    } catch (e) { if (!quiet) { store.set('sb-push', false); pushNote = e === 1 ? '' : 'That didn’t work. This browser may not allow notifications here.'; } }
+    bellRow(); if (!busy && !quiet && (mode === 'setup' || match)) refresh();
+  }
+  async function pushOff() {
+    store.set('sb-push', false); bellRow();
+    try { await tellPush(null); await (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.unsubscribe(); } catch { }
+  }
+  const bell = () => server && pushing() === 'off' ? [more(btn('Notify me on my turn', () => pushOn()))] : [];
+  function bellRow() {
+    const s = pushing(), p = document.createElement('p');
+    p.textContent = pushNote || { on: 'This device gets a notification when it’s your turn and the game isn’t open.', off: 'Get a notification when it’s your turn and the game isn’t open.', blocked: 'Notifications are blocked for this site. You can allow them in your browser’s settings.',
+      no: apple && !installed ? 'On an iPhone or iPad, notifications only work from the home screen: tap Share, then “Add to Home Screen”, and open the game there. To bring a running game along, copy its return link here first (in the game, under “Save or return”) and paste it below in the home screen version.' : 'This browser can’t show notifications.' }[s];
+    $('bell').replaceChildren(p, ...(s === 'off' ? [btn('Turn on notifications', () => pushOn())] : s === 'on' ? [btn('Turn off notifications', pushOff)] : []));
+  }
+  const tidy = async () => { if (!canPush || !room || document.hidden) return; try { for (const n of await (await navigator.serviceWorker.getRegistration())?.getNotifications({ tag: room.code }) || []) n.close(); } catch { } };   // opened the game: its notification has done its job
+  if (canPush) navigator.serviceWorker.addEventListener('message', e => { const c = e.data?.open; if (/^[A-Z]{5}$/.test(c) && c !== room?.code) enter(c); });
   let asking = false;
   function roomInfo() {                                           // under the board during a friend game
     const box = $('room'); box.hidden = !(server && mode === 'play' && match && (room || match.rec)); if (box.hidden) return;
@@ -534,7 +575,7 @@
       const r = await post('seal', { rec: match.rec }); if (r.file) giveFile(r.name, r.file); else save.textContent = 'Couldn’t save. Try again';
     });
     if (!room) { $('roomName').textContent = 'This game'; const p = document.createElement('p'); p.textContent = 'The file is encrypted. You can open it later to continue from any turn, against the computer or a friend.'; return $('roomBody').replaceChildren(p, save); }
-    const i = room.info, live = i.live, kids = [], p = t => { const e = document.createElement('p'); e.textContent = t; return e; };
+    const i = room.info, live = i.live, kids = [], p = t => { const e = document.createElement('p'); e.textContent = called(t); return e; };
     if (i.copyAsk) kids.push(p('Your friend wants to open a copy of this game to play with someone else, or the computer. The copy gives away where your pieces are. Is that OK?'), btn('Allow it', () => room.push({ t: 'copy', ok: true }), 'go'), btn('No', () => room.push({ t: 'copy', ok: false })));
     if (i.freed) kids.push(p(`A place in this game was freed on ${new Date(i.freed).toLocaleDateString()}.`));
     kids.push(p('This game is saved after every move and never expires. To continue on another device, or if this browser forgets you, open your return link. Keep it to yourself.'));
@@ -583,7 +624,7 @@
   function enter(code, key) {
     const old = drafts.get(code), list = old ? old.list : mode === 'setup' && !room && setup.some(placed) ? fleetList() : HOME;   // bring along what is already placed
     if (room) room.close(); if (match && !match.online) match.off = true;
-    match = null; mode = 'setup'; busy = false; log = []; last = null; asking = false; clearBoard(); closePop(); room = new OnlineMatch(code, onEvents, key); room.again = !!old?.again; history.replaceState(null, '', '#' + code); useSetup(list); if (sideways.matches && !key) setTimeout(() => { if (room && mode === 'setup' && !room.info.joined) drawer(true); }, 700);
+    match = null; mode = 'setup'; busy = false; log = []; last = null; asking = false; clearBoard(); closePop(); room = new OnlineMatch(code, onEvents, key); tidy(); room.again = !!old?.again; history.replaceState(null, '', '#' + code); useSetup(list); if (sideways.matches && !key) setTimeout(() => { if (room && mode === 'setup' && !room.info.joined) drawer(true); }, 700);
   }
   /* Put the friend game aside and go back to the computer game or the setup. Nothing is lost. */
   function goHome() { if (room) { room.close(); room = null; } match = null; busy = false; log = []; last = null; clearBoard(); closePop(); history.replaceState(null, '', location.pathname); boot(null); loadGames(); }
@@ -593,8 +634,8 @@
     box.innerHTML = '<strong>Room <b id="roomCode"></b></strong>'; box.querySelector('b').textContent = room.code;
     if (!i.joined) box.append(copier('Copy invite link', inviteLink()));
     const p = document.createElement('small'); p.id = 'friendState';
-    p.textContent = !room.up ? 'Connecting…' : !i.joined ? 'Send the link, or tell your friend the code. You can place your fleet while you wait.' : !i.friend ? 'Your friend has left the page.' : i.friendReady ? 'Your friend is ready.' : 'Your friend is here and placing their fleet.'; box.append(p);
-    if (i.ready) return status('Fleet ready', i.friend ? 'Waiting for your friend to finish placing their fleet.' : 'Waiting for your friend.', [btn('Change my fleet', () => room.push({ t: 'setup', list: null })), more(btn('Close', goHome)), more(box)]);
+    p.textContent = !room.up ? 'Connecting…' : !i.joined ? 'Send the link, or tell your friend the code. You can place your fleet while you wait.' : !i.friend ? 'Your friend has left the page.' : i.friendReady ? 'Your friend is ready.' : 'Your friend is here and placing their fleet.'; p.textContent = called(p.textContent); box.append(p); if (!store.get('sb-name')) box.append(btn('Add your name', () => { openFriends(); $('name').focus(); }));
+    if (i.ready) return status('Fleet ready', i.friend ? 'Waiting for your friend to finish placing their fleet.' : 'Waiting for your friend.', [...bell(), btn('Change my fleet', () => room.push({ t: 'setup', list: null })), more(btn('Close', goHome)), more(box)]);
     const go = btn('I’m ready', () => { if (!E.checkSetup(ME, setup)) return; sel = null; const list = fleetList(); store.set('sb-setup', list); room.push({ t: 'setup', list }); }, 'go'); go.disabled = left > 0 || !room.up;
     status(left ? `${left} piece${left > 1 ? 's' : ''} to place` : 'Fleet placed', s ? `${cap(NAME[s.t][0])}: ${TIP[s.t]}` : 'Place your fleet, then press “I’m ready”.',
       [...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => useSetup(old)))] : []), go, more(btn('Close', goHome)), more(box)]);
@@ -649,10 +690,11 @@
     try { const r = await fetch('api/model'); if (!r.ok || !/json/.test(r.headers.get('content-type'))) return; const m = await r.json(); server = true; store.set('sb-server', true); model = m && m.version ? m : null; } catch { return; }
     deliver();
     $('bFriends').hidden = false; await loadGames();                // also renews the cookie that recognises this browser
+    if (pushing() === 'on') pushOn(true);
     const open = () => { const m = location.hash.match(/^#([a-z]{5})(?:-([a-z0-9]{16,64}))?$/i); if (m && (m[2] || m[1].toUpperCase() !== room?.code)) { enter(m[1].toUpperCase(), m[2]); return true; } };
     if (!open() && mode === 'setup') refresh();
     addEventListener('hashchange', open);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadGames(); deliver(); room?.wake(); } });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) return room?.hide(); loadGames(); deliver(); room?.wake(); tidy(); });
   }
   if (sideways.matches) $('drawer').prepend(head);
   const hot = window.claude?.hot;

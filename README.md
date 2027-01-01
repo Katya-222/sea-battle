@@ -13,3 +13,6 @@ Saved games: `Vault` in `src/worker.js` encrypts them. Its key is made on first 
 The address is set in the `routes` line of `wrangler.jsonc`.
 
 To run it on your computer: `npm install`, then `npm run dev`. A file called `.dev.vars` with `TRAIN_SMALL=1` makes training short, for testing.
+
+## Notifications
+`src/push.js` and `public/sw.js`: a push without content wakes the browser, which fetches its text from `/api/notice`. The signing key is made and kept on the server (Archive). Test: `test/notify.py`. Fonts in `public/fonts` are under the SIL Open Font License.
