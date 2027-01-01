@@ -20,8 +20,9 @@
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
 
+  const THINK = 600;                                              // milliseconds
   class LocalMatch {
-    constructor(state, level, onEvents, rec) { this.s = state; this.level = level; this.on = onEvents; this.ai = AI.create(level, Math.random, model); this.off = false; this.rec = rec || null; E.upgrade(state, this.rec); }
+    constructor(state, level, onEvents, rec) { this.s = state; this.level = level; this.on = onEvents; this.ai = level === 'hard' ? AI.deep(level, Math.random, model) : AI.create(level, Math.random, model); this.off = false; this.rec = rec || null; E.upgrade(state, this.rec); }
     apply(a) { const ev = E.apply(this.s, a); if (this.rec) { this.rec.acts.push(a); if (this.s.winner !== null) this.keep(); } return ev; }
     keep() {                                                       // send the finished game to the server, once; games given up are not kept
       const r = this.rec; if (!r || !server || r.sent || r.resumed || this.s.winner === null || r.acts.length < 40) return; r.sent = true; r.winner = this.s.winner;
@@ -37,9 +38,10 @@
     async run() {
       while (!this.off && this.s.winner === null && E.actor(this.s) !== ME) {
         const ph = this.s.phase;
-        await wait(ph === 'ask' ? 250 : ph === 'answer' ? 900 : 650);
+        const pause = wait(ph === 'ask' ? 250 : ph === 'answer' ? 900 : 650), v = E.view(this.s, 1);
+        const a = this.ai.think ? await this.ai.think(v, THINK * (ph === 'ask' ? .4 : 1)) : this.ai.choose(v); await pause;   // Hard thinks ahead during the pause
         if (this.off) return;
-        const ev = this.apply(this.ai.choose(E.view(this.s, 1)));
+        const ev = this.apply(a);
         await this.on(E.viewEvents(ev, ME));
       }
     }

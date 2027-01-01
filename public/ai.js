@@ -9,9 +9,9 @@
     worlds: 48, replies: 12, wide: 40, noise: .1, askNoise: 0, forget: 0,     // effort and mistakes
     // strategy weights, found by playing thousands of games against earlier versions and against src/partner.js
     pull: 1.94, danger: 2.01, min: -0.443, tempo: 1.837, info: 1.586, know: 0.297, stale: 0.011, kin: 0.05, kv: 0.555, g2: 0.399, g3: 1.106, soft: 2,
-    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20, keep: 7, spent: 1.2, bold: .85, patient: 70, nerve: .5      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch(); keep, spent: submarines, see `worth`; bold, patient, nerve: see danger() and `calm`
+    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20, keep: 7, spent: 1.2, bold: .85, patient: 70, nerve: .5, wait: 0, hold: 0, line: 6, bb: 10, cr: 7      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch(); keep, spent: submarines, see `worth`; bold, patient, nerve: see danger() and `calm`
   };
-  const VERSION = 6;                                     // raise by one whenever the computer's play changes: reports are kept per version
+  const VERSION = 7;                                     // raise by one whenever the computer's play changes: reports are kept per version
   const LEVELS = {
     easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0 },
     mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4 },
@@ -152,7 +152,7 @@
       return hints;
     }
 
-    function choose(v) {
+    function choose(v, out = null) {
       const me = v.me, foe = 1 - me, s = { pieces: v.pieces }, hints = watch(v);
       for (const p of v.pieces) if (p.o === foe && p.known && p.alive && !judged.has(p.id)) { judged.add(p.id); if (rnd() < L.forget) forget.add(p.id); }
       const B = beliefs(v, forget, L.stale, model, hints);
@@ -165,7 +165,7 @@
          battleships, the more each one is worth, on both sides. Once the battleships are gone they are just the weakest ship. */
       const worth = [0, 1].map(o => {
         const w = VAL.slice(), gone = t => v.pieces.filter(p => !p.alive && p.t === t), big = COUNTS.BB - gone('BB').filter(p => p.o !== o).length, subs = COUNTS.SB - gone('SB').filter(p => p.o === o).length;
-        w[SB] += big ? L.keep * Math.min(2, ((big + 1) / Math.max(1, subs)) ** 2) : -L.spent; return w;
+        w[SB] += big ? L.keep * Math.min(2, ((big + 1) / Math.max(1, subs)) ** 2) : -L.spent; if (o === me) { w[0] = L.bb; w[1] = L.cr; } return w;
       }), MV = worth[me], FV = worth[foe];
       const val = (t, o) => t === F ? fortVal[o] : worth[o][t];
       const grid = new Int16Array(CELLS).fill(-1), pos = {}, type = {};
@@ -286,6 +286,8 @@
       }
       const now = bestAsk(), askAct = b => ({ k: 'ask', id: b.id, target: b.u });
 
+      if (out) out.worlds = worlds;
+      if (out && v.phase === 'ask' && now) out.list = [{ sc: now.ev, a: askAct(now) }, { sc: L.min, a: { k: 'end' } }];
       if (v.phase === 'ask') return now && now.ev + (rnd() - .5) * L.askNoise > L.min ? askAct(now) : { k: 'end' };
 
       /* ---- the enemy's best reply ---- */
@@ -353,7 +355,7 @@
       const calm = v.quiet > L.patient ? Math.max(.08, 1 - (v.quiet - L.patient) / 60) : 1, care = L.danger * Math.max(L.nerve, calm), pull = L.pull / Math.max(.3, calm);
       const base = care ? danger() : 0;
       let best = { sc: (now ? Math.max(0, now.ev) : 0) - L.idle / calm, a: now && now.ev > L.min ? askAct(now) : { k: 'end' } };
-      const close = [best], consider = (sc, a) => { sc += (rnd() - .5) * L.noise; if (L.loose) close.push({ sc, a }); if (sc > best.sc) best = { sc, a }; };
+      const close = [best], consider = (sc, a) => { sc += (rnd() - .5) * L.noise; if (L.loose || out) close.push({ sc, a }); if (sc > best.sc) best = { sc, a }; };
       const list = [];
       for (const p of mine) {
         const id = p.id, t = type[id], c0 = pos[id];
@@ -366,6 +368,7 @@
           const a = bestAsk(); if (a && a.ev > L.min) sc += a.ev;
           grid[c1] = -1; grid[c0] = id; pos[id] = c0;
           if (Math.abs(c.x - p.x) + Math.abs(c.y - p.y) > 1) sc -= .15;
+          if (v.n < L.wait) { const d = y => me ? y : H - 1 - y; if (d(c.y) >= L.line && d(c.y) > d(p.y)) sc -= L.hold; }   // let the enemy come first
           if (!p.moved && p.y === (me ? 0 : H - 1)) sc -= L.home;   // keep the back row from giving the forts away
           for (const q of trail) if (q.id === id && q.x === c.x && q.y === c.y) sc -= 2.5;
           if (t === TB || t === MS) {                    // leaving a torpedo or mine without a boat strands it
@@ -388,15 +391,135 @@
         if (L.danger) { grid[m.c0] = -1; grid[m.c1] = m.id; pos[m.id] = m.c1; sc += (base - danger()) * care; grid[m.c1] = -1; grid[m.c0] = m.id; pos[m.id] = m.c0; }
         consider(sc, m.a);
       });
+      if (out) { out.list = close.sort((a, b) => b.sc - a.sc); return best.a; }
       if (L.loose && best.a.k === 'move') {              // equally good moves: pick any
         const near = close.filter(c => c.a.k === 'move' && c.sc > best.sc - L.loose); best = near[Math.floor(rnd() * near.length)];
       }
-      if (best.a.k === 'move') { const p = v.pieces[best.a.id]; trail.push({ id: p.id, x: p.x, y: p.y }); if (trail.length > 10) trail.shift(); }
+      note(v, best.a);
       return best.a;
     }
-    return { choose };
+    function note(v, a) { if (a.k === 'move') { const p = v.pieces[a.id]; trail.push({ id: p.id, x: p.x, y: p.y }); if (trail.length > 10) trail.shift(); } }
+    return { choose, note };
   }
 
-  const api = { VERSION, arrange, create, beliefs, LEVELS, BASE, STYLES, MOVED_AT };
+  /* ---------- thinking ahead ----------
+     Takes the most promising moves and plays each of them on for a few turns, against many enemy fleets that fit what is
+     known, with a quick version of itself playing both sides. The move that turns out best on average is played. */
+  /* A fast, simplified game: numbers in arrays, and a simple player for both sides that knows only what that side could
+     know (types of hidden pieces only as odds). Torpedoes are not fired and bombs only go off when asked. */
+  const SV = VAL.slice(); SV[F] = 38;
+  const S = { t: new Int8Array(102), o: new Int8Array(102), c: new Int16Array(102), kn: new Uint8Array(102), mv: new Uint8Array(102), g: new Int16Array(CELLS), list: [new Int16Array(51), new Int16Array(51)], len: [0, 0], forts: [0, 0], N: 0,
+    odds: [0, 1].map(() => new Float64Array(SHIPS * 3 * 3)) };
+  const NB2 = NB.map((n, c) => { const r = new Set(); for (const a of n) for (const b of NB[a]) if (b !== c && !n.includes(b)) r.add(b); return [...r]; });
+  const gb = new Int16Array(3);
+  function sgroup(c, t, o, seenOnly) {                       // cells of the group end up in gb
+    gb[0] = c; let n = 1;
+    for (let i = 0; i < n && n < 3; i++) { const nb = NB[gb[i]]; for (let j = 0; j < nb.length && n < 3; j++) { const k = nb[j], id = S.g[k]; if (id < 0 || S.o[id] !== o || S.t[id] !== t || (seenOnly && !S.kn[id]) || k === gb[0] || (n > 1 && k === gb[1])) continue; gb[n++] = k; } }
+    return n;
+  }
+  function load(pieces) {
+    S.g.fill(-1); S.len[0] = S.len[1] = 0; S.forts[0] = S.forts[1] = 0; S.N = pieces.length;
+    for (const p of pieces) { const id = p.id; S.o[id] = p.o; if (!p.alive || p.fly) { S.c[id] = -1; continue; } const c = p.y * W + p.x; S.t[id] = IDX[p.t]; S.c[id] = c; S.kn[id] = p.known ? 1 : 0; S.mv[id] = p.moved ? 1 : 0; S.g[c] = id; S.list[p.o][S.len[p.o]++] = id; if (S.t[id] === F) S.forts[p.o]++; }
+    /* what a question to a hidden piece is worth: [0] it has moved, [1] it stands still, [2] it stands still in the back row */
+    for (let o = 0; o < 2; o++) {
+      const e = 1 - o, cnt = [new Float64Array(N), new Float64Array(N), new Float64Array(N)]; let any = [0, 0, 0];
+      for (let i = 0; i < S.len[e]; i++) { const id = S.list[e][i]; if (S.kn[id]) continue; const y = (S.c[id] / W) | 0, k = S.mv[id] ? 0 : y === (e ? 0 : H - 1) ? 2 : 1; cnt[k][S.t[id]]++; any[k]++; }
+      for (let k = 0; k < 3; k++) for (let t = 0; t < SHIPS; t++) for (let n = 1; n < 4; n++) {
+        let r = 0; if (any[k]) for (let d = 0; d < N; d++) { const q = cnt[k][d]; if (!q) continue; let x;
+          if (d === M || d === T) x = t === MS ? SV[d] + 1.4 : SV[d] - SV[t]; else if (d === F) x = 39; else if (d === A) x = -6;
+          else { const one = m => { const z = cmp(t, n, d, m); return z > 0 ? SV[d] * m + 1.4 : z === 0 ? SV[d] * m - SV[t] * n : -SV[t] + 1; }; x = .55 * one(1) + .45 * Math.min(one(1), one(2)); }
+          r += q * x; }
+        S.odds[o][(k * SHIPS + t) * 3 + n - 1] = any[k] ? r / any[k] : 0;
+      }
+    }
+  }
+  function drop(id) { S.g[S.c[id]] = -1; S.c[id] = -1; S.kn[id] = 1; const o = S.o[id], l = S.list[o]; for (let i = 0; i < S.len[o]; i++) if (l[i] === id) { l[i] = l[--S.len[o]]; break; } if (S.t[id] === F) S.forts[o]--; }
+  function sblast(c0) { const x0 = c0 % W, y0 = (c0 / W) | 0, more = []; for (let y = Math.max(0, y0 - 2); y <= Math.min(H - 1, y0 + 2); y++) for (let x = Math.max(0, x0 - 2); x <= Math.min(W - 1, x0 + 2); x++) { const id = S.g[y * W + x]; if (id < 0) continue; const c = S.c[id]; if (S.t[id] === A && c !== c0) more.push(c); drop(id); } for (const c of more) sblast(c); }
+  function askWorth(o, t, n, u) {                             // for a ship of type t in a group of n
+    const d = S.t[u];
+    if (!S.kn[u]) { const e = 1 - o, y = (S.c[u] / W) | 0, k = S.mv[u] ? 0 : y === (e ? 0 : H - 1) ? 2 : 1; return S.odds[o][(k * SHIPS + t) * 3 + n - 1]; }
+    if (d >= SHIPS) return d === F ? 39 : d === A ? -6 : t === MS ? SV[d] + 1.4 : SV[d] - SV[t];
+    const m = sgroup(S.c[u], d, 1 - o, true), z = cmp(t, n, d, m); return z > 0 ? SV[d] + 1.4 : z === 0 ? SV[d] * m - SV[t] * n : -SV[t];
+  }
+  let bU = -1, bE = 0;
+  function bestFor(id, c) {                                   // best question for piece id standing on c
+    const o = S.o[id], t = S.t[id]; bU = -1; bE = .3; if (t >= SHIPS) return; let n = 0; const nb = NB[c];
+    for (let j = 0; j < nb.length; j++) { const u = S.g[nb[j]]; if (u < 0 || S.o[u] === o) continue; if (!n) n = sgroup(c, t, o, false); const e = askWorth(o, t, n, u); if (e > bE) { bE = e; bU = u; } }
+  }
+  function threat(o, t, c) {                                  // an identified stronger ship could ask here next turn
+    if (t >= SHIPS) return false; const e = 1 - o;
+    for (let r = 0; r < 2; r++) { const l = r ? NB2[c] : NB[c]; for (let j = 0; j < l.length; j++) { const u = S.g[l[j]]; if (u >= 0 && S.o[u] === e && S.kn[u] && S.t[u] < SHIPS && cmp(S.t[u], 1, t, 1) > 0) return true; } }
+    return false;
+  }
+  function question(id, u, rnd) {                             // returns true when the asker may go on
+    const o = S.o[id], t = S.t[id], d = S.t[u];
+    if (d === A) { sblast(S.c[u]); return false; }
+    if ((d === M || d === T) && t !== MS) { drop(u); drop(id); return false; }
+    if (d >= SHIPS) { drop(u); return true; }
+    const n = sgroup(S.c[id], t, o, false), mine = [gb[0], gb[1], gb[2]], full = sgroup(S.c[u], d, 1 - o, false), m = full > 1 && rnd() < .2 ? 1 : full, z = cmp(t, n, d, m), theirs = [gb[0], gb[1], gb[2]];
+    if (z >= 0) for (let i = 0; i < m; i++) drop(S.g[theirs[i]]); else for (let i = 0; i < m; i++) S.kn[S.g[theirs[i]]] = 1;
+    if (z === 0) for (let i = 0; i < n; i++) drop(S.g[mine[i]]); if (z < 0) drop(id);
+    return z > 0;
+  }
+  function sturn(o, rnd) {
+    const up = o ? W : -W, l = S.list[o];
+    for (let again = 0; again < 6; again++) {
+      const len = S.len[o]; if (!len) return; let bs = .3, bid = -1, bc = -1, bu = -1;
+      for (let i = 0; i < len; i++) { const id = l[i]; if (S.t[id] >= SHIPS) continue; bestFor(id, S.c[id]); if (bU >= 0 && bE > bs) { bs = bE; bid = id; bc = S.c[id]; bu = bU; } }
+      for (let i = 0; i < 16; i++) {
+        const id = l[(rnd() * len) | 0], t = S.t[id]; if (t === F || t === M || t === T) continue;
+        const c0 = S.c[id], x = c0 % W, r = rnd(); let c = r < .5 ? c0 + up : r < .68 ? (x ? c0 - 1 : -1) : r < .86 ? (x < W - 1 ? c0 + 1 : -1) : c0 - up; if (c < 0 || c >= CELLS || S.g[c] >= 0) continue;
+        S.g[c0] = -1; S.g[c] = id; bestFor(id, c); let sc = bU >= 0 ? bE : 0; const u = bU;
+        sc += (threat(o, t, c0) ? SV[t] * .6 : 0) - (threat(o, t, c) ? SV[t] * .6 : 0) + (r < .5 ? .25 : 0) + rnd() * .3; S.g[c] = -1; S.g[c0] = id;
+        if (sc > bs) { bs = sc; bid = id; bc = c; bu = u; }
+      }
+      if (bid < 0) return;
+      if (bc !== S.c[bid]) { S.g[S.c[bid]] = -1; S.c[bid] = bc; S.g[bc] = bid; S.mv[bid] = 1; }
+      if (bu < 0 || !question(bid, bu, rnd) || !S.forts[0] || !S.forts[1]) return;
+    }
+  }
+  function sscore(o, known) { let e = !S.forts[1 - o] ? 100 : 0; if (!S.forts[o]) e -= 100; for (let q = 0; q < 2; q++) { const l = S.list[q], sg = q === o ? 1 : -1; for (let i = 0; i < S.len[q]; i++) { const id = l[i], t = S.t[id]; e += sg * SV[t] * (S.kn[id] && t < SHIPS ? 1 - known : 1); } } return e; }
+
+  function deep(level = 'hard', rnd = Math.random, model = null, o = {}) {
+    const D = { ms: 600, games: 1e9, wide: 8, turns: 16, prior: .5, known: .2, gap: 5, sure: 1, ...o }, me = create(level, rnd, model), clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    /* begin() returns the thinking as { step(ms), pick() }, so a page can do it in slices without freezing */
+    function begin(v) {
+      const out = {}, plain = me.choose(v, out), only = a => ({ done: true, step() { }, pick() { me.note(v, a); return a; } });
+      if (v.phase === 'answer') return { done: true, step() { }, pick: () => plain };
+      if (!out.list || out.list.length < 2) return only(plain);
+      const c = out.list.filter(x => x.sc > out.list[0].sc - D.gap).slice(0, D.wide).map(x => ({ ...x, sum: 0, sq: 0, n: 0 }));
+      if (c.length < 2) return only(c[0].a);
+      const top = c[0].sc; let w = 0;
+      return {
+        done: false,
+        step(ms, games = 1e9) {                               // every move is tried in the same possible world, so luck cancels out
+          const t0 = clock(); let played = 0;
+          while (played < games && clock() - t0 < ms) {
+            const ty = out.worlds[w % out.worlds.length]; w++; let ref = 0;
+            for (let i = 0; i < c.length; i++) {
+              const x = c[i], s = { pieces: v.pieces.map(p => ({ ...p, t: p.t || TYPES[ty[p.id]] })), turn: v.turn, phase: v.phase, q: null, winner: null, why: null, quiet: v.quiet, n: v.n, rules: 2, polite: false };
+              E.apply(s, x.a); if (s.phase === 'answer') E.apply(s, { k: 'answer', n: E.defGroup(s, s.pieces[s.q.target]).length });
+              load(s.pieces);
+              if (s.winner === null) { let turn = s.turn; if (turn === v.me) { if (s.phase === 'move') sturn(turn, rnd); turn = 1 - turn; } for (let k = 0; k < D.turns && S.forts[0] && S.forts[1]; k++) { sturn(turn, rnd); turn = 1 - turn; } }
+              const r = sscore(v.me, D.known); if (!i) ref = r; const d = r - ref; x.sum += d; x.sq += d * d; x.n++; played++;
+            }
+          }
+          return played;
+        },
+        pick() {                                              // the first choice is only given up for a move that is clearly better
+          let best = c[0], bz = 0;
+          for (const x of c.slice(1)) if (x.n > 7) { const m = x.sum / x.n, se = Math.sqrt(Math.max(1e-6, x.sq / x.n - m * m) / x.n), g = m - D.sure * se + D.prior * (x.sc - top); if (g > bz) { bz = g; best = x; } }
+          me.note(v, best.a); return best.a;
+        }
+      };
+    }
+    return {
+      begin,
+      choose(v) { const t = begin(v); if (!t.done) t.step(D.ms, D.games); return t.pick(); },
+      async think(v, ms = D.ms) { const t = begin(v), end = clock() + ms; while (!t.done && clock() < end) { t.step(12); await new Promise(r => setTimeout(r, 0)); } return t.pick(); }
+    };
+  }
+
+  const api = { deep, VERSION, arrange, create, beliefs, LEVELS, BASE, STYLES, MOVED_AT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AI = api;
 })(typeof self !== 'undefined' ? self : this);

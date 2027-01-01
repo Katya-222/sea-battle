@@ -71,4 +71,8 @@ E.apply(s,{k:'ask',id:4,target:7});as(!s.pieces[7].alive&&s.turn===0);const a=ai
 // the last submarine is kept back while the enemy has battleships, and used freely once they are gone
 {const asks=gone=>{let n=0;for(let i=0;i<150;i++){s=mk([...F.slice(0,2),[1,'F',0,0],[1,'F',14,0],[0,'SB',5,6],[1,'SB',5,5],[1,'DD',9,2],[1,'BB',12,2],[1,'BB',13,2],...Array.from({length:5},(_,k)=>[0,'SB',k,8])]);s.phase='ask';
 for(const p of s.pieces)if((p.o===0&&p.t==='SB'&&p.id>4)||(gone&&p.t==='BB')){p.alive=false;p.known=true}s.pieces[5].moved=s.pieces[5].known=true;if(A.create('hard').choose(E.view(s,0)).k==='ask')n++}return n},a=asks(false),b=asks(true);console.log('last submarine traded for another: '+a+' of 150 with battleships about, '+b+' without');as(a<15&&b>100)}
+// thinking ahead: always a legal move, never sees hidden types, and takes a fort that is there for the taking
+{let d=0;for(let g=0;g<3;g++){const s=E.newGame(A.arrange(0,Math.random,[],1),A.arrange(1,Math.random,[],1),g&1);s.polite=false;const ai=[A.create('hard'),A.deep('hard',Math.random,null,{games:120})];
+for(let k=0;k<150&&s.winner===null;k++){const o=E.actor(s),v=E.view(s,o),c=JSON.stringify(v);const a=ai[o].choose(v);as.equal(JSON.stringify(v),c,'the view is left alone');E.apply(s,a);if(o)d++}}as(d>100);
+s=mk([[0,'F',0,11],[0,'F',14,11],[1,'F',0,0],[1,'F',14,0],[0,'DD',0,2],[1,'CR',8,3]]);s.pieces[2].known=true;let hit=0;for(let i=0;i<20;i++){const a=A.deep('hard',Math.random,null,{games:200}).choose(E.view(s,0));if(a.k==='move'&&a.id===4&&a.y===1)hit++}as(hit>=18,'goes for the fort '+hit+' of 20')}
 console.log('rules, flipped view, replay and saved games ok');
