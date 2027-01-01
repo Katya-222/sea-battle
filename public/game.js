@@ -188,7 +188,8 @@
     document.title = (mode === 'play' && /^(Your turn|“Who|Which)/.test(h) ? '● ' : '') + T('Sea Battle');
     h = called(T(h)); t = called(T(t));
     $('bNew').textContent = T(room ? 'Close' : Date.now() - sure < 4000 ? 'Abandon game?' : 'New game'); roomInfo();
-    $('sHead').textContent = h; $('sText').textContent = matchMedia('(pointer:coarse)').matches ? t.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap') : t; $('dText').textContent = $('sText').textContent; const extra = b => sideways.matches && b.more; $('acts').replaceChildren(...acts.filter(b => !extra(b))); $('extra').replaceChildren(...acts.filter(extra)); dot();
+    $('stat').classList.toggle('setup', mode === 'setup');
+    $('sHead').textContent = h; $('sText').textContent = matchMedia('(pointer:coarse)').matches ? t.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap') : t; $('dText').textContent = $('sText').textContent; const extra = b => sideways.matches && b.more; $('acts').replaceChildren(...acts.filter(b => !extra(b))); $('extra').replaceChildren(...acts.filter(extra)); dot(); steady();
   }
   const btn = (label, go, cls = '') => { const b = document.createElement('button'); b.textContent = T(label); b.className = cls; b.onclick = go; return b; };
   function fleet(v) {
@@ -212,6 +213,16 @@
   const snapshot = () => mode === 'setup' ? { mode, v: 2, setup, level } : { mode, state: match.s, level: match.level, rec: match.rec, log, last };
 
   /* ---------- the current situation ---------- */
+  const chosen = (t, on) => `${about(t)} ${T('Click a square in your four rows to put it there.')}${on ? ' ' + T('Click the tray to take it back.') : ''}`;
+  /* While the fleet is set up on a PC, the text keeps room for its longest version, so nothing below it jumps about. */
+  let roomFor = '';
+  function steady() {
+    const p = $('sText'), w = mode === 'setup' && innerWidth > 860 && !sideways.matches ? [Lang.now, p.clientWidth, document.fonts.status, !!room].join() : '';
+    if (w === roomFor) return; roomFor = w; p.style.minHeight = ''; if (!w) return;
+    const was = p.textContent; let h = 0; for (const t of TYPES) { p.textContent = room ? about(t) : chosen(t, true); h = Math.max(h, p.offsetHeight); }
+    p.textContent = was; p.style.minHeight = h + 'px';
+  }
+  document.fonts.ready.then(steady); document.fonts.addEventListener('loadingdone', steady); addEventListener('resize', steady);
   function refresh() {
     if (mode === 'setup') {
       const s = sel !== null && setup.find(p => p.id === sel), old = store.get('sb-setup'), left = setup.filter(p => !placed(p)).length;
@@ -221,9 +232,11 @@
       lv.innerHTML = [['easy', 'Easy computer'], ['mid', 'Medium computer'], ['hard', 'Hard computer']].map(([k, n]) => `<option value="${k}"${k === level ? ' selected' : ''}>${T(n)}</option>`).join('');
       lv.onchange = () => { level = lv.value; store.set('sb-level', level); };
       const mem = memoryBox(); if (room) return roomSetup(left, s, old, mem);
+      const fill = btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill); fill.disabled = !left;
+      const clear = more(btn('Clear', newSetup)); clear.disabled = left === 51;
       const go = btn('Start game', start, 'go'); go.disabled = left > 0;
-      status(left ? Lang.to.toPlace(left) : 'Fleet ready', s ? `${about(s.t)} ${T('Click a square in your four rows to put it there.')}${placed(s) ? ' ' + T('Click the tray to take it back.') : ''}` : left ? 'Drag pieces from the tray to your four rows, or click a piece and then a square.' : 'You can still move or swap pieces. Start the game when you’re happy.',
-        [more(lv), mem, ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => { useSetup(old); }))] : []), go, ...(server ? [more(btn('Play a friend', openFriends)), more(btn('Open saved game', () => $('file').click()))] : [])]);
+      status(left ? Lang.to.toPlace(left) : 'Fleet ready', s ? chosen(s.t, placed(s)) : left ? 'Drag pieces from the tray to your four rows, or click a piece and then a square.' : 'You can still move or swap pieces. Start the game when you’re happy.',
+        [more(lv), mem, fill, ...(left < 51 || !old ? [clear] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => { useSetup(old); }))] : []), go, ...(server ? [more(btn('Play a friend', openFriends)), more(btn('Open saved game', () => $('file').click()))] : [])]);
       return;
     }
     const v = match.view(), my = v.actor === ME && !busy && v.winner === null;
@@ -640,9 +653,11 @@ $('loadAbout').textContent = T(r.game === 'friend' ? 'Friend game, room {code}, 
     const p = document.createElement('small'); p.id = 'friendState';
     p.textContent = !room.up ? 'Connecting…' : !i.joined ? 'Send the link, or tell your friend the code. You can place your fleet while you wait.' : !i.friend ? 'Your friend has left the page.' : i.friendReady ? 'Your friend is ready.' : 'Your friend is here and placing their fleet.'; p.textContent = called(T(p.textContent)); box.append(p); if (!store.get('sb-name')) box.append(btn('Add your name', () => { openFriends(); $('name').focus(); }));
     if (i.ready) return status('Fleet ready', i.friend ? 'Waiting for your friend to finish placing their fleet.' : 'Waiting for your friend.', [...bell(), btn('Change my fleet', () => room.push({ t: 'setup', list: null })), mem, more(btn('Close', goHome)), more(box)]);
+    const fill = btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill); fill.disabled = !left;
+    const clear = more(btn('Clear', newSetup)); clear.disabled = left === 51;
     const go = btn('I’m ready', () => { if (!E.checkSetup(ME, setup)) return; sel = null; room.changed = false; const list = fleetList(); store.set('sb-setup', list); room.push({ t: 'setup', list }); }, 'go'); go.disabled = left > 0 || !room.up;
     status(left ? Lang.to.toPlace(left) : 'Fleet placed', s ? about(s.t) : room.changed ? 'Your friend changed “Play from memory”. Check it, then press “I’m ready” again.' : 'Place your fleet, then press “I’m ready”.',
-      [mem, ...(left ? [btn(left < 51 ? 'Place the rest for me' : 'Place all for me', autoFill)] : []), ...(left < 51 ? [more(btn('Clear', newSetup))] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => useSetup(old)))] : []), go, more(btn('Close', goHome)), more(box)]);
+      [mem, fill, ...(left < 51 || !old ? [clear] : []), ...(old && left === 51 ? [more(btn('Use last fleet', () => useSetup(old)))] : []), go, more(btn('Close', goHome)), more(box)]);
   }
   function gather(evs) {                                           // what to mark: squares left, pieces moved, pieces lost
     const n = { from: [], ids: new Set(), lost: [] };
