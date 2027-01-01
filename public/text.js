@@ -1,4 +1,4 @@
-/* Languages. English is written directly in the code and the page; its sentences are the keys of the Russian list below.
+/* Languages. English is written directly in the code and the page; its sentences are the keys of the Russian and Ukrainian lists below.
    Sentences about pieces need real grammar (cases, genders, plurals), so each language builds those itself: see EN and RU.
    T('text', { x }) gives a text in the chosen language. Terms follow the original Russian rules of the game. */
 const Lang = (() => {
@@ -11,7 +11,7 @@ const Lang = (() => {
     const say = (t, n) => SHIP(t) ? num[n] + ' ' + N[t][n > 1 ? 1 : 0] : (/^a/.test(name(t)) ? 'an ' : 'a ') + name(t);
     const list = l => l.map(([t, n]) => `${n} ${N[t][n > 1 ? 1 : 0]}`).join(', ') || 'nothing';
     return {
-      name, say,
+      name, say, foe: f => f ? 'your friend' : 'the computer',
       tell(e, mine, foe, lost) {
         if (e.e === 'ask') {
           const a = say(e.t, e.n);
@@ -51,7 +51,7 @@ const Lang = (() => {
     const sayAcc = (t, n) => SHIP(t) ? `${nums(t, n, true)} ${n === 1 ? acc(t) : N[t][1]}` : acc(t);
     const list = l => l.map(([t, n]) => `${n} ${form(n, ...N[t])}`).join(', ') || 'нет';
     return {
-      name, say,
+      name, say, foe: f => f ? 'ваш друг' : 'компьютер',
       tell(e, mine, foe, lost) {
         if (e.e === 'ask') {
           const a = `«${cap(say(e.t, e.n))}».`;
@@ -77,13 +77,50 @@ const Lang = (() => {
     };
   })();
 
+  /* ---------- Ukrainian ---------- */
+  const UK = (() => {
+    const N = {
+      BB: ['лінкор', 'лінкори', 'лінкорів'], CR: ['крейсер', 'крейсери', 'крейсерів'], DD: ['есмінець', 'есмінці', 'есмінців'], FR: ['сторожовик', 'сторожовики', 'сторожовиків'], TB: ['торпедний катер', 'торпедні катери', 'торпедних катерів'], MS: ['тральщик', 'тральщики', 'тральщиків'],
+      SB: ['підводний човен', 'підводні човни', 'підводних човнів'], F: ['форт', 'форти', 'фортів'], A: ['атомна бомба', 'атомні бомби', 'атомних бомб', 'атомну бомбу'], T: ['торпеда', 'торпеди', 'торпед', 'торпеду'], M: ['міна', 'міни', 'мін', 'міну']
+    };
+    const fem = t => !!N[t][3], name = t => N[t][0], acc = t => N[t][3] || N[t][0];
+    const form = (n, one, few, many) => n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? few : many;
+    const say = (t, n) => SHIP(t) ? `${['', 'один', 'два', 'три'][n]} ${N[t][n > 1 ? 1 : 0]}` : name(t);       // every ship is masculine here, and the accusative looks the same
+    const list = l => l.map(([t, n]) => `${n} ${form(n, ...N[t])}`).join(', ') || 'немає';
+    return {
+      name, say, foe: f => f ? 'ваш друг' : 'комп’ютер',
+      tell(e, mine, foe, lost) {
+        if (e.e === 'ask') {
+          const a = `«${cap(say(e.t, e.n))}».`;
+          if (e.r === 'win') return mine ? (e.t === 'M' || e.t === 'T' ? `Ви знешкодили ${acc(e.t)}. Ви ходите ще раз.` : `${a} Ви ${e.n > 1 ? 'їх знищили' : fem(e.t) ? 'її знищили' : 'його знищили'} і ходите ще раз.`) : `Противник запитав, знищив у вас ${e.n > 1 ? say(e.t, e.n) : acc(e.t)} і ходить ще раз.`;
+          if (e.r === 'equal') return `${a} Сили рівні: обидві сторони втрачають ${say(e.t, e.n)}.`;
+          if (e.r === 'lose') return mine ? `${a} Не бере: ви втратили ${say(e.by.t, e.by.n)}.` : `Ви відповіли: ${a} Противник не взяв і втратив ${say(e.by.t, e.by.n)}.`;
+          if (e.r === 'mine') return mine ? `${cap(name(e.t))}! Вибух: ви втратили ${say(e.by.t, 1)}.` : `Ваша ${name(e.t)} вибухнула і знищила у противника ${acc(e.by.t)}.`;
+        }
+        if (e.e === 'boom') return `${e.chain ? 'Від вибуху спрацювала й ' + (mine ? 'ваша атомна бомба' : 'атомна бомба противника') : (mine ? 'Ваша атомна бомба' : 'Атомна бомба противника') + ' вибухнула'}. Ваші втрати: ${list(lost(0))}. Втрати противника: ${list(lost(1))}.`;
+        if (e.e === 'fire') return mine ? 'Ви випустили торпеду.' : 'Противник випустив торпеду.';
+        if (e.e === 'torphit') { const d = e.dead[0]; return `${mine ? 'Ваша торпеда' : 'Торпеда противника'} влучила ${d.o === 0 ? (fem(d.t) ? 'у вашу ' : 'у ваш ') + acc(d.t) : 'в ' + acc(d.t) + ' противника'}.`; }
+        if (e.e === 'torpgone') return `${mine ? 'Ваша торпеда' : 'Торпеда противника'} вийшла за край поля.`;
+        if (e.e === 'over') return e.winner === 'draw' ? 'Гра закінчилася внічию.' : e.winner === 0 ? 'Ви виграли.' : `Гру закінчено. Перемога: ${foe}.`;
+      },
+      toPlace: n => `Лишилось: ${n}`,
+      answering: (t, n) => `Натисніть на корабель, що блимає, щоб назвати і його. Ваша відповідь: «${say(t, n)}».`,
+      whichAsks: t => t ? `Хто запитає ${fem(t) ? 'цю' : 'цей'} ${acc(t)}?` : 'Який корабель запитає?',
+      asker: (t, side, n) => `${cap(name(t))} ${['згори', 'знизу', 'ліворуч', 'праворуч'][side]}${n > 1 ? `, у групі з ${n === 2 ? 'двох' : 'трьох'}` : ''}`,
+      called: (t, n) => t.replace(/[Вв]аш друг(?![а-яґєії])/g, () => n),
+      turnOf: n => 'Ходить ' + (n || 'друг'), wonBy: n => 'Перемога: ' + (n || 'ваш друг'),
+      ago: m => m < 2 ? 'щойно' : m < 60 ? m + ' хв тому' : m < 1440 ? Math.round(m / 60) + ' год тому' : Math.round(m / 1440) + ' дн. тому',
+      room: (n, code, turn, ago) => `${n ? n + ', кімната' : 'Кімната'} ${code}, ${turn ? `хід ${turn}, ` : ''}${ago}`
+    };
+  })();
+
   const TEXT = {
     /* title bar, panel */
     'Sea Battle': 'Морской бой', 'Friends': 'Друзья', 'Friends ({n})': 'Друзья ({n})', 'Rules': 'Правила', 'New game': 'Новая игра', 'Play': 'Играть', 'Close': 'Закрыть', 'More': 'Ещё', 'Cancel': 'Отмена', 'Back': 'Назад', 'Open': 'Открыть', 'No': 'Нет',
     'Abandon game?': 'Бросить игру?', 'Full screen': 'Во весь экран', 'Leave full screen': 'Выйти из полного экрана', 'Zoom in': 'Крупнее', 'Whole board': 'Всё поле', 'Arrange your fleet': 'Расставьте флот', 'Room': 'Комната', 'Save or return': 'Сохранить, вернуться',
     'Your fleet': 'Ваш флот', 'In tray': 'В лотке', 'Placed': 'На поле', 'Pieces left': 'Осталось', 'You': 'У вас', 'Enemy': 'У врага',
     'Turn your phone sideways. For full screen, tap Share, then “Add to Home Screen”, and open the game from there.': 'Поверните телефон боком. Для полного экрана нажмите «Поделиться», затем «На экран „Домой“» и откройте игру оттуда.',
-    'Sea board, 15 by 12. Use the arrow keys to move the cursor and Enter to select.': 'Поле 15 на 12. Стрелки двигают курсор, Enter выбирает.', 'Game log': 'Ход игры', 'Computer level': 'Уровень компьютера',
+    'Sea board, 15 by 12. Use the arrow keys to move the cursor and Enter to select.': 'Поле 15 на 12. Стрелки двигают курсор, Enter выбирает.', 'Language': 'Язык', 'Game log': 'Ход игры', 'Computer level': 'Уровень компьютера',
     /* pieces */
     '{name}: {tip}': '{name}. {tip}',
     'Beats every single ship except a submarine.': 'Берёт любой одиночный корабль, кроме подводной лодки.', 'Beats single destroyers and everything below.': 'Берёт одиночный эсминец и всё, что ниже рангом.', 'Beats single frigates and everything below.': 'Берёт одиночный сторожевик и всё, что ниже рангом.',
@@ -160,14 +197,90 @@ const Lang = (() => {
   };
   delete TEXT['Your turn '];
 
-  const LANGS = { en: EN, ru: RU }, get = () => { try { return JSON.parse(localStorage.getItem('sb-lang')); } catch { return null; } };
-  /* The choice made here counts; then a link to /ru; then the browser's own language. */
-  let now = LANGS[get()] ? get() : location.pathname === '/ru' || /^ru\b/i.test(navigator.language || '') ? 'ru' : 'en';
+  /* Ukrainian */
+  const TEXT_UK = {
+    'Sea Battle': 'Морський бій', 'Friends': 'Друзі', 'Friends ({n})': 'Друзі ({n})', 'Rules': 'Правила', 'New game': 'Нова гра', 'Play': 'Грати', 'Close': 'Закрити', 'More': 'Ще', 'Cancel': 'Скасувати', 'Back': 'Назад', 'Open': 'Відкрити', 'No': 'Ні',
+    'Abandon game?': 'Покинути гру?', 'Full screen': 'На весь екран', 'Leave full screen': 'Вийти з повного екрана', 'Zoom in': 'Наблизити', 'Whole board': 'Усе поле', 'Arrange your fleet': 'Розставте флот', 'Room': 'Кімната', 'Save or return': 'Зберегти, повернутися',
+    'Your fleet': 'Ваш флот', 'In tray': 'У лотку', 'Placed': 'На полі', 'Pieces left': 'Залишилось', 'You': 'У вас', 'Enemy': 'У ворога',
+    'Turn your phone sideways. For full screen, tap Share, then “Add to Home Screen”, and open the game from there.': 'Поверніть телефон боком. Для повного екрана натисніть «Поширити», потім «На Початковий екран» і відкрийте гру звідти.',
+    'Sea board, 15 by 12. Use the arrow keys to move the cursor and Enter to select.': 'Поле 15 на 12. Стрілки рухають курсор, Enter вибирає.', 'Language': 'Мова', 'Game log': 'Перебіг гри', 'Computer level': 'Рівень комп’ютера',
+    '{name}: {tip}': '{name}. {tip}',
+    'Beats every single ship except a submarine.': 'Бере будь-який одиночний корабель, крім підводного човна.', 'Beats single destroyers and everything below.': 'Бере одиночний есмінець і все, що нижче рангом.', 'Beats single frigates and everything below.': 'Бере одиночний сторожовик і все, що нижче рангом.',
+    'Beats torpedo boats, minesweepers and submarines.': 'Бере торпедний катер, тральщик і підводний човен.', 'Can move two squares. Escorts and launches torpedoes.': 'Може ходити на дві клітинки. Водить і випускає торпеди.', 'Clears mines safely and escorts your own.': 'Безпечно знімає міни й водить свої.',
+    'Can move two squares. The weakest ship, but it beats a battleship.': 'Може ходити на дві клітинки. Найслабший корабель, але бере лінкор.', 'Never moves. Lose both and you lose the game.': 'Ніколи не ходить. Втратите обидва форти — програєте.',
+    'Destroys everything in a 5×5 square, including your own pieces. It also goes off if a torpedo or the other bomb hits it.': 'Знищує все у квадраті 5×5, зокрема й ваші фігури. Вибухає також від влучання торпеди або від вибуху іншої бомби.',
+    'Moves only around a torpedo boat, within the 8 squares that surround it. To fire it, a side must touch the boat.': 'Ходить лише навколо торпедного катера, по 8 клітинках поруч із ним. Щоб її випустити, вона має торкатися катера бортом.', 'Moves only around a minesweeper, within the 8 squares that surround it.': 'Ходить лише навколо тральщика, по 8 клітинках поруч із ним.',
+    'Easy computer': 'Легкий рівень', 'Medium computer': 'Середній рівень', 'Hard computer': 'Складний рівень', 'Start game': 'Почати гру', 'Fleet ready': 'Флот готовий', 'Fleet placed': 'Флот на місці',
+    'Click a square in your four rows to put it there.': 'Натисніть на клітинку у своїх чотирьох рядах, щоб поставити фігуру.', 'Click the tray to take it back.': 'Натисніть на лоток, щоб прибрати її назад.',
+    'Drag pieces from the tray to your four rows, or click a piece and then a square.': 'Перетягніть фігури з лотка у свої чотири ряди або натисніть на фігуру, а потім на клітинку.', 'You can still move or swap pieces. Start the game when you’re happy.': 'Фігури ще можна переставити. Коли все готово, починайте гру.',
+    'Place the rest for me': 'Розставити решту', 'Place all for me': 'Розставити за мене', 'Clear': 'Прибрати все', 'Use last fleet': 'Минула розстановка', 'Play a friend': 'Грати з другом', 'Open saved game': 'Відкрити збережену гру',
+    'Tray: your pieces': 'Лоток: ваші фігури', 'Place your fleet below': 'Розставте флот нижче', 'Place your fleet, then start the game.': 'Розставте флот і починайте гру.',
+    'It’s a draw': 'Нічия', 'You win!': 'Ви перемогли!', 'The computer wins': 'Ви програли', 'Your friend wins': 'Перемога: ваш друг', 'All four forts are gone.': 'Усі чотири форти знищено.', 'Both enemy forts are destroyed.': 'Обидва форти противника знищено.', 'Both of your forts are destroyed.': 'Обидва ваші форти знищено.', 'All pieces are now face up.': 'Тепер видно всі фігури.',
+    'Reconnecting…': 'Немає зв’язку…', 'The connection dropped. Your game is safe on the server.': 'Зв’язок перервався, підключаємося знову. Гру збережено на сервері.', 'Your turn': 'Ваш хід', 'Friend’s turn': 'Ходить ваш друг', 'Computer’s turn': 'Хід комп’ютера',
+    'Send your friend the invite link. They’ll take over the other side.': 'Надішліть другові запрошення, щоб він сів за інший бік.', 'Your friend isn’t here right now. You can close this page: the game is saved, and you’ll find it under Friends.': 'Суперника зараз немає на сторінці. Її можна закрити: гру збережено, ви знайдете її в розділі «Друзі».',
+    'Stalemate': 'Нічия', 'Neither side has a ship or bomb left, so no more forts can be taken. Nobody wins this one.': 'Ні в кого не лишилося ні кораблів, ні бомб, і взяти форти вже нічим. Ніхто не переміг.', 'You have no ships left, so your turns are skipped.': 'У вас не лишилося кораблів, тому ваші ходи пропускаються.',
+    '“Who are you?”': '«Хто ви?»', 'Who are you?': 'Хто ви?', 'The computer is asking one of your grouped ships. Choose how many ships to name. Only those are at stake.': 'Комп’ютер запитує ваш корабель у групі. Виберіть, скільки кораблів назвати. Ризикуєте лише ними.', 'Your friend is asking one of your grouped ships. Choose how many ships to name. Only those are at stake.': 'Ваш друг запитує ваш корабель у групі. Виберіть, скільки кораблів назвати. Ризикуєте лише ними.',
+    'The computer is asking one of your pieces.': 'Комп’ютер запитує одну з ваших фігур.', 'Your friend is asking one of your pieces.': 'Ваш друг запитує одну з ваших фігур.', 'Which second ship?': 'Який другий?', 'Which third ship?': 'Який третій?', 'Answer as:': 'Відповісти:',
+    'Ask or end turn': 'Запитання чи кінець ходу', 'Click a flashing enemy piece to ask it, or end your turn.': 'Натисніть на фігуру противника, що блимає, щоб запитати її, або закінчіть хід.', 'End turn': 'Закінчити хід', 'Skip turn': 'Пропуск ходу', 'Skip your turn?': 'Пропуск ходу?', 'Your opponent plays next.': 'Наступним ходить суперник.',
+    'Fire up': 'Вогонь угору', 'Fire right': 'Вогонь праворуч', 'Fire down': 'Вогонь униз', 'Fire left': 'Вогонь ліворуч', 'Fire': 'Вогонь', 'Fire the torpedo up?': 'Випустити торпеду вгору?', 'Fire the torpedo right?': 'Випустити торпеду праворуч?', 'Fire the torpedo down?': 'Випустити торпеду вниз?', 'Fire the torpedo left?': 'Випустити торпеду ліворуч?', 'Fire the torpedo this way?': 'Випустити торпеду в цей бік?',
+    'Detonate': 'Підірвати', 'Detonate the bomb? Every outlined piece will be destroyed.': 'Підірвати бомбу? Усі обведені фігури буде знищено.', 'Move a piece, or click a flashing enemy piece to ask it.': 'Походіть фігурою або натисніть на фігуру противника, що блимає, щоб запитати її.', 'Click one of your pieces, then a marked square.': 'Натисніть на свою фігуру, потім на позначену клітинку.',
+    'Move here?': 'Піти сюди?', 'Check the marked square.': 'Перевірте позначену клітинку.', 'Move': 'Піти', 'This torpedo is running. It moves by itself.': 'Цю торпеду випущено, вона рухається сама.', 'It can’t move from here now.': 'Зараз вона не може походити: фігуру замкнено.',
+    'It can’t move now. A torpedo boat has to be on one of the 8 squares around it, with room to move.': 'Зараз вона не може ходити. Поруч, на одній із 8 клітинок навколо, має бути торпедний катер, і потрібна вільна клітинка.', 'It can’t move now. A minesweeper has to be on one of the 8 squares around it, with room to move.': 'Зараз вона не може ходити. Поруч, на одній із 8 клітинок навколо, має бути тральщик, і потрібна вільна клітинка.',
+    'Torpedo: click a red arrow to fire it that way, or a marked square to move it.': 'Торпеда. Натисніть на червону стрілку, щоб випустити її, або на позначену клітинку, щоб походити.', 'The enemy knows this piece': 'Противник знає цю фігуру',
+    'The computer won the toss and goes first.': 'За жеребом першим ходить комп’ютер.', 'You won the toss and go first.': 'За жеребом перший хід ваш.', 'Your friend won the toss and goes first.': 'За жеребом першим ходить ваш друг.', 'Your friend is ready for another game.': 'Ваш друг чекає на наступну гру.', 'Play again': 'Грати ще раз',
+    'You won': 'Ви перемогли', 'Draw': 'Нічия', 'Not started': 'Не розпочата', 'Remove': 'Прибрати', 'Really remove?': 'Точно прибрати?',
+    'Create invite link': 'Створити запрошення', 'Try again': 'Ще раз', 'That isn’t a room code or a link to a game.': 'Це не код кімнати й не посилання на гру.', 'Copied': 'Скопійовано', 'Copy invite link': 'Скопіювати запрошення', 'Notify me on my turn': 'Повідомляти про мій хід',
+    'That didn’t work. This browser may not allow notifications here.': 'Не вдалося. Можливо, браузер не дозволяє тут сповіщень.', 'This device gets a notification when it’s your turn and the game isn’t open.': 'Коли настане ваш хід, а гра не відкрита, на цей пристрій прийде сповіщення.', 'Get a notification when it’s your turn and the game isn’t open.': 'Можна отримувати сповіщення, коли настав ваш хід, а гра не відкрита.',
+    'Notifications are blocked for this site. You can allow them in your browser’s settings.': 'Сповіщення для цього сайту заборонено. Їх можна дозволити в налаштуваннях браузера.', 'This browser can’t show notifications.': 'Цей браузер не вміє показувати сповіщення.', 'Turn on notifications': 'Увімкнути сповіщення', 'Turn off notifications': 'Вимкнути сповіщення',
+    'On an iPhone or iPad, notifications only work from the home screen: tap Share, then “Add to Home Screen”, and open the game there. To bring a running game along, copy its return link here first (in the game, under “Save or return”) and paste it below in the home screen version.': 'На iPhone та iPad сповіщення працюють, лише якщо гру відкрито з початкового екрана: натисніть «Поширити», потім «На Початковий екран» і відкрийте гру звідти. Щоб перенести розпочату гру, спершу скопіюйте тут її посилання для повернення (у грі, розділ «Зберегти, повернутися») і вставте його там у поле для коду або посилання.',
+    'Save game to a file': 'Зберегти гру у файл', 'Couldn’t save. Try again': 'Не збереглося. Ще раз', 'This game': 'Ця гра', 'The file is encrypted. You can open it later to continue from any turn, against the computer or a friend.': 'Файл зашифровано. Пізніше його можна відкрити й продовжити з будь-якого ходу, з комп’ютером або з другом.',
+    'Your friend wants to open a copy of this game to play with someone else, or the computer. The copy gives away where your pieces are. Is that OK?': 'Ваш друг хоче відкрити копію цієї гри, щоб зіграти з кимось іншим або з комп’ютером. Копія видає розташування ваших фігур. Дозволити?', 'Allow it': 'Дозволити', 'A place in this game was freed on {date}.': 'Місце в цій грі звільнили {date}.',
+    'This game is saved after every move and never expires. To continue on another device, or if this browser forgets you, open your return link. Keep it to yourself.': 'Гра зберігається після кожного ходу без обмеження в часі. Щоб продовжити на іншому пристрої або якщо браузер вас забуде, відкрийте своє посилання для повернення. Нікому його не показуйте.', 'Copy my return link': 'Скопіювати моє посилання',
+    'The file is encrypted, so nobody can read the other side’s positions from it. Open it later to continue from any turn.': 'Файл зашифровано, і розташування чужих фігур із нього не дізнатися. Пізніше його можна відкрити й продовжити з будь-якого ходу.', 'Your friend’s place is free. Send them the invite link again.': 'Місце суперника вільне. Надішліть запрошення ще раз.',
+    'If your friend loses every way back in, you can free their place after two days without a visit (from {date}).': 'Якщо суперник зовсім не зможе повернутися, його місце можна звільнити після двох днів без відвідувань ({date}).', 'Yes, free my friend’s place': 'Так, звільнити місце', 'My friend can’t get back in': 'Друг не може повернутися', 'Whoever opens the invite link next will take over your friend’s side.': 'Хто наступним відкриє запрошення, сяде на місце вашого суперника.', 'Room {code}': 'Кімната {code}',
+    'Connecting…': 'Підключаємося…', 'Send the link, or tell your friend the code. You can place your fleet while you wait.': 'Надішліть посилання або повідомте код другові. Поки чекаєте, можна розставити флот.', 'Your friend has left the page.': 'Суперника зараз немає на сторінці.', 'Your friend is ready.': 'Ваш друг чекає на початок: флот готовий.', 'Your friend is here and placing their fleet.': 'Ваш друг уже тут і розставляє флот.', 'Add your name': 'Вказати своє ім’я',
+    'Waiting for your friend to finish placing their fleet.': 'Чекаємо, поки суперник розставить флот.', 'Waiting for your friend.': 'Чекаємо на суперника.', 'Change my fleet': 'Змінити розстановку', 'I’m ready': 'Готово', 'Place your fleet, then press “I’m ready”.': 'Розставте флот і натисніть «Готово».',
+    'Your friend is asking you something. See the room panel below.': 'Ваш друг просить дозволу. Дайте відповідь у розділі кімнати під полем.', 'Your friend left the page.': 'Суперник закрив сторінку.', 'Your friend left the room.': 'Суперник вийшов із кімнати.', 'You’re back in the game. Marked on the board: what happened since your last move.': 'Ви знову в грі. На полі позначено все, що сталося після вашого останнього ходу.', 'You’re back in the game.': 'Ви знову в грі.',
+    'Your friend agreed. You can open the file with someone else now.': 'Суперник не проти. Тепер файл можна відкрити з іншим гравцем.', 'Your friend said no to a copy with someone else.': 'Суперник не дозволив копію з іншим гравцем.', 'That room already has two players.': 'У цій кімнаті вже двоє гравців.', 'That room doesn’t exist any more.': 'Такої кімнати більше немає.',
+    'Your games against friends will be listed here, so you can always come back to them.': 'Тут з’являться ваші ігри з друзями, і до них завжди можна буде повернутися.', 'Room code or link': 'Код кімнати або посилання', 'Room code, invite link or return link': 'Код кімнати, запрошення або посилання для повернення', 'Join': 'Увійти', 'Your name': 'Ваше ім’я', 'Shown to your friends': 'Його побачать ваші друзі', 'Your name, shown to your friends': 'Ваше ім’я, його побачать ваші друзі', 'Notifications': 'Сповіщення',
+    'Saved game': 'Збережена гра', 'Continue from a file you saved, from any turn, with the same friend or someone new. Your friend is recognised by their browser or their return link.': 'Продовжте гру зі збереженого файлу з будь-якого ходу, з тим самим другом або з кимось новим. Друга ми впізнаємо за його браузером або за його посиланням для повернення.', 'Open a game file': 'Відкрити файл гри',
+    'Games are saved after every move and don’t expire. Your name is only kept with your rooms and shown to your friends. Finished games are kept for training without names. The computer trains on them, and its makers may look at them to find its mistakes.': 'Ігри зберігаються після кожного ходу без обмеження в часі. Ваше ім’я зберігається лише разом із вашими кімнатами, його бачать ваші друзі. Закінчені ігри зберігаються без імен: на них вчиться комп’ютер, і творці гри можуть переглядати їх, щоб знайти його помилки.',
+    'Saved game file': 'Файл збереженої гри', 'Saved to {name}': 'Збережено у файл {name}', 'Friend game, room {code}, saved {date}': 'Гра з другом, кімната {code}, збережена {date}', 'Game against the computer, saved {date}': 'Гра з комп’ютером, збережена {date}', 'Turn {n}, exactly as saved': 'Хід {n}, як під час збереження', 'Start of turn {n}': 'Початок ходу {n}', 'Opening…': 'Відкриваємо…', 'Opened from a file.': 'Гру відкрито з файлу.',
+    'Your view of the position': 'Позиція, як її бачите ви', 'One turn back': 'На хід назад', 'One turn forward': 'На хід уперед', 'Turn': 'Хід', 'Latest': 'Останній', 'The game was over at this point. Go back at least one turn to play on.': 'Тут гру вже закінчено. Поверніться хоча б на один хід, щоб продовжити.',
+    'Continue with the same friend': 'Продовжити з тим самим другом', 'Play a friend with an invite link': 'Грати з другом за запрошенням', 'Play the computer': 'Грати з комп’ютером', 'This opens a new copy. The original game stays as it is.': 'Відкриється нова копія. Початкова гра не зміниться.',
+    'That game is still running, and a copy would give away where your friend’s pieces are. I’ve asked them. When they agree in the game, open this file again.': 'Ця гра ще триває, а копія видасть розташування фігур суперника. Ми попросили в нього дозволу. Коли він погодиться у грі, відкрийте файл ще раз.',
+    'Couldn’t reach the server. Try again.': 'Сервер не відповідає. Спробуйте ще раз.', 'This isn’t a Sea Battle file from this site, or it has been changed.': 'Це не файл «Морського бою» з цього сайту, або його змінено.', 'This file can’t be opened.': 'Цей файл не відкривається.', 'The game was already over at that point. Choose an earlier turn.': 'У цей момент гру вже було закінчено. Виберіть раніший хід.', 'This was a game against the computer.': 'Це була гра з комп’ютером.', 'The server is busy. Try again.': 'Сервер зайнятий. Спробуйте ще раз.',
+    'Ask me to confirm every move, question and skipped turn': 'Перепитувати перед кожним ходом, запитанням і пропуском ходу', 'Let me play with the phone upright': 'Дозволити грати, тримаючи телефон вертикально',
+    '<strong>Destroy both enemy forts to win.</strong> There is no other way to win. You can\'t see what the enemy pieces are until you ask them.': '<strong>Щоб перемогти, знищте обидва форти противника.</strong> Іншого способу перемогти немає. Ви не знаєте, що за фігури у противника, поки не запитаєте.',
+    'First, set up your fleet': 'Спочатку розставте флот',
+    'Both players start by placing all 51 pieces on the four rows nearest to them, wherever they like. Your opponent can\'t see what you put where.': 'Спочатку обидва гравці розставляють усі свої 51 фігуру на чотирьох найближчих до себе рядах, як хочуть. Суперник не бачить, що де стоїть.',
+    'Your pieces wait in the tray at the top of the board. Drag them into your rows, or choose a piece and then a square. Short on time? Use “Place all for me” and swap pieces afterwards.': 'Ваші фігури чекають у лотку вгорі поля. Перетягніть їх у свої ряди або виберіть фігуру, а потім клітинку. Немає часу? Натисніть «Розставити за мене», а потім поміняйте фігури місцями.',
+    'Think ahead: forts can never move. Mines can only move beside a minesweeper, and torpedoes beside a torpedo boat. Ships of the same type are stronger side by side.': 'Думайте наперед: форти не ходять ніколи. Міни ходять лише поруч із тральщиком, торпеди — поруч із торпедним катером. Однакові кораблі сильніші, коли стоять борт до борту.',
+    'When every piece is placed, press “Start game”, or “I’m ready” against a friend. A random draw decides who goes first.': 'Коли все розставлено, натисніть «Почати гру», а у грі з другом — «Готово». Хто ходить першим, вирішує жереб.',
+    'Then take turns': 'Потім ходіть по черзі',
+    'Move one piece one square forward, back or sideways, never diagonally. You can also skip the move.': 'Походіть однією фігурою на одну клітинку вперед, назад або вбік. Навскіс не ходить ніщо. Хід можна й пропустити.', 'Torpedo boats and submarines may move two squares.': 'Торпедні катери та підводні човни можуть ходити на дві клітинки.',
+    'Then, if you like, one of your ships asks an enemy piece directly beside it: “Who are you?”': 'Після ходу один із ваших кораблів може запитати фігуру противника, яка стоїть із ним борт до борту: «Хто ви?»', 'If your question succeeds, the enemy piece is removed and you get another turn. If not, the turn passes.': 'Якщо запитали вдало, фігуру противника знімають, і ви ходите ще раз. Якщо ні, хід переходить.',
+    'Ranks, strongest first': 'Ранги, від сильного до слабкого', 'A higher rank beats a lower one, and the loser is removed whoever asked. If both sides are equal, both are removed. One exception: a submarine beats a battleship, and two submarines beat two battleships.': 'Старший ранг бере молодший, і того, хто програв, знімають, хто б не запитував. Якщо сили рівні, знімають обидві сторони. Один виняток: підводний човен бере лінкор, а два підводні човни беруть два лінкори.',
+    'Groups': 'Групи', 'One ship always does the asking. If ships of the same type touch it side to side, they back it up, to a group of three at most. You don\'t announce the group.': 'Запитує завжди один корабель. Якщо його бортом торкаються кораблі того самого типу, вони його підтримують. У групі може бути не більше трьох кораблів. Про групу ви не оголошуєте.',
+    'If the enemy is stronger, you lose only the ship that asked. If both groups are equal, both are removed.': 'Якщо противник сильніший, ви втрачаєте лише той корабель, який запитував. Якщо групи рівні, знімають обидві.', 'Two ships beat one ship that is one rank higher.': 'Два кораблі беруть один корабель на ранг вище.', 'Three ships beat one ship that is two ranks higher.': 'Три кораблі беруть один корабель на два ранги вище.', 'Two ships beat three ships that are one rank lower.': 'Два кораблі беруть три кораблі на ранг нижче.',
+    'When one of your grouped ships is asked, you choose to answer as one, two or three ships. If there are several ships you could name with it, you also choose which. They have to touch side to side. Only the ships you name are at stake.': 'Якщо запитали ваш корабель у групі, ви самі вирішуєте, назвати один, два чи три кораблі. Якщо разом із ним можна назвати різні кораблі, ви вибираєте які. Вони мають торкатися одне одного бортами. Ризикуєте лише тими, кого назвали.',
+    'Special pieces': 'Особливі фігури', '<strong>Fort:</strong> never moves. Any ship that asks it destroys it.': '<strong>Форт</strong> ніколи не ходить. Його бере будь-який корабель, який його запитає.',
+    '<strong>Mine:</strong> destroys the ship that asks it, along with itself. Minesweepers remove it safely. It moves one square at a time, only while it is on one of the eight squares around a minesweeper, and only to another square around that same minesweeper. If the minesweeper leaves, the mine stays put until one comes back beside it.': '<strong>Міна</strong> вибухає разом із кораблем, який її запитав. Тральщик знімає її без втрат. Ходить на одну клітинку й лише з тральщиком: вона має стояти на одній із восьми клітинок навколо нього й залишитися поруч із тим самим тральщиком. Якщо тральщик піде, міна стоїть на місці, поки поруч знову не опиниться тральщик.',
+    '<strong>Torpedo:</strong> moves like a mine, but around a torpedo boat. When its side touches one, you can fire it up to four squares in a straight line as your move: select it, then choose a red arrow. If it hits nothing, it runs four more squares at the start of each of your turns, but not when a successful question gives you an extra turn. It destroys the first piece it meets, yours included, and itself. If asked, it explodes like a mine, and minesweepers remove it safely. Once it is running, it can\'t be asked.': '<strong>Торпеда</strong> ходить як міна, але з торпедним катером. Якщо вона торкається катера бортом, замість ходу її можна випустити по прямій на чотири клітинки: виберіть торпеду, потім червону стрілку. Якщо вона нікуди не влучила, то проходить іще по чотири клітинки на початку кожного вашого ходу, але не тоді, коли ви ходите ще раз після вдалого запитання. Вона знищує першу фігуру на шляху, навіть вашу, і гине сама. Якщо торпеду запитати, вона вибухає як міна, а тральщик знімає її без втрат. Випущену торпеду запитати не можна.',
+    '<strong>Atomic bomb:</strong> destroys everything in a 5×5 square, yours included. It explodes if it is asked, hit by a torpedo or caught in the other bomb’s blast. You can also set it off as your move.': '<strong>Атомна бомба</strong> знищує все у квадраті 5×5, і своє теж. Вибухає, якщо її запитали, якщо в неї влучила торпеда або якщо її накрив вибух іншої бомби. Свою бомбу можна підірвати замість ходу.',
+    'Only ships can ask.': 'Запитувати можуть лише кораблі.', 'On the board': 'На полі',
+    'Each ship picture has its own colour, in rainbow order from the strongest (red battleship) to the weakest (violet submarine). The numbers show the same ranks. Hidden enemy pieces are solid red, and revealed ones have a red edge. A filled diamond on an enemy tile means that piece has moved, so it can\'t be a fort. Enemy pieces that have named themselves stay face up. A small red eye on one of your own pieces means the enemy has seen what it is.': 'У кожного корабля свій колір, за порядком веселки: від найсильнішого (червоний лінкор) до найслабшого (фіолетовий підводний човен). Цифри показують ті самі ранги. Невідомі фігури противника суцільно червоні, у відкритих червона рамка. Зафарбований ромб означає, що фігура вже ходила, тобто це не форт. Фігури противника, які назвали себе, залишаються відкритими. Маленьке червоне око на вашій фігурі означає, що противник її вже знає.',
+    'When you come back to a friend game, white frames show what has moved since your last move, and crosses show where pieces were lost.': 'Коли ви повертаєтеся у гру з другом, білі рамки показують, які фігури ходили після вашого останнього ходу, а хрестики — де фігури загинули.'
+  };
+
+  const LANGS = { en: EN, uk: UK, ru: RU }, LISTS = { ru: TEXT, uk: TEXT_UK }, get = () => { try { return JSON.parse(localStorage.getItem('sb-lang')); } catch { return null; } };
+  /* The choice made here counts; then a link to /uk or /ru; then the browser's own language. */
+  let now = LANGS[get()] ? get() : (location.pathname.match(/^\/(uk|ru)$/) || (navigator.language || '').toLowerCase().match(/^(uk|ru)\b/) || [0, 'en'])[1];
   document.documentElement.lang = now;
   return {
-    get now() { return now; }, get to() { return LANGS[now]; }, TEXT,
+    get now() { return now; }, get to() { return LANGS[now]; }, TEXT, LISTS, NAMES: { uk: 'Українська', ru: 'Русский', en: 'English' },
     set(l) { now = l; try { localStorage.setItem('sb-lang', JSON.stringify(l)); } catch { } document.documentElement.lang = l; },
-    dates: () => now === 'ru' ? 'ru' : /^en/.test(navigator.language || '') ? [] : 'en-GB'
+    dates: () => now !== 'en' ? now : /^en/.test(navigator.language || '') ? [] : 'en-GB'
   };
 })();
-const T = (s, v) => { const t = Lang.now === 'ru' && Lang.TEXT[s] || s; return v ? t.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m) : t; };
+const T = (s, v) => { const t = Lang.LISTS[Lang.now]?.[s] || s; return v ? t.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m) : t; };

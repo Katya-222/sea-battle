@@ -96,8 +96,8 @@ aside{display:grid;gap:18px}#drawer{display:contents}#dText,#extra,#pick,#bMore,
 .join{display:flex;gap:8px;flex:1 1 210px}.join input{flex:1;width:120px;font:600 16px Barlow,system-ui,sans-serif;text-transform:uppercase;background:var(--page);color:#fff;border:2px solid var(--soft);border-radius:6px;padding:8px 10px;min-height:44px}.join input::placeholder{text-transform:none;color:var(--soft)}#roomCode{letter-spacing:.12em;font-size:20px;color:var(--yellow)}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
 </style>
-<div id="start" hidden><h2>Sea Battle</h2><div class="fleetrow"></div><button id="bPlay" class="go">Play</button><button class="lang"></button><p id="startTip" hidden></p></div>
-<header><h1>Sea Battle</h1><button id="bFriends" hidden>Friends</button><button id="bRules">Rules</button><button id="bNew">New game</button><button class="lang"></button></header>
+<div id="start" hidden><h2>Sea Battle</h2><div class="fleetrow"></div><button id="bPlay" class="go">Play</button><select class="lang"></select><p id="startTip" hidden></p></div>
+<header><h1>Sea Battle</h1><button id="bFriends" hidden>Friends</button><button id="bRules">Rules</button><button id="bNew">New game</button><select class="lang"></select></header>
 <main>
 <div id="deck"><div id="view"><div id="sea" tabindex="0" role="application" aria-label="Sea board, 15 by 12. Use the arrow keys to move the cursor and Enter to select."></div></div><button id="bZoom" aria-pressed="false">Zoom in</button></div>
 <aside>
@@ -184,8 +184,10 @@ html.rot{--W:100dvh;--H:100vw;--sl:env(safe-area-inset-top);--sr:env(safe-area-i
  #log{flex:none;height:84px;border-radius:8px}#fleet{border-radius:8px}#room{border-radius:8px;flex:none}
  #pop{top:8px!important;bottom:auto;left:auto!important;right:calc(98px + var(--sr));width:min(290px,calc(var(--W)*.44));max-height:calc(var(--H) - 16px);overflow-y:auto;border-radius:12px}#pop.left{right:auto;left:calc(8px + var(--sl))!important}#pop p{font-size:16px;margin-bottom:4px}#pop button{min-height:46px;margin-top:6px;padding:6px 12px}
 }
-html.wide:lang(ru) #stat h2{font-size:13px}html.wide:lang(ru) #acts button{font-size:13px;padding:4px 2px}
-@media(max-width:560px){html:not(.wide) header h1{display:none}html:not(.wide) header button{flex:1 1 auto;padding:6px 4px}}
+html.wide:is(:lang(ru),:lang(uk)) #stat h2{font-size:13px}html.wide:is(:lang(ru),:lang(uk)) #acts button{font-size:13px;padding:4px 2px}
+@media(max-width:560px){html:not(.wide) header h1{display:none}html:not(.wide) header :is(button,select){flex:1 1 auto;padding:6px 4px}}
+@media(max-width:860px){header select{font-size:14px;padding:6px 8px;border-width:1px}}
+.wide #drawer header select{flex:0 0 auto;font-size:14px;padding:4px 6px;border-width:1px}#start select{min-width:220px;text-align:center;text-align-last:center}
 #start{display:none}
 .wide #start:not([hidden]){position:fixed;inset:0;z-index:40;display:grid;place-content:center;justify-items:center;gap:14px;padding:16px;text-align:center;background:linear-gradient(#2e9aab,#125565)}
 #start h2{font-size:52px}#start .fleetrow{display:flex;gap:10px}#start .fleetrow .chip{width:64px;height:42px;border-radius:7px;box-shadow:0 3px 0 #0004}#start .fleetrow svg{width:54px}

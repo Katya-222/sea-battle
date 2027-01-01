@@ -23,6 +23,11 @@ const mayReview = async req => { const k = req.headers.get('x-key') || ''; retur
 const nameOf = t => [...String(t ?? '').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').trim()].slice(0, 20).join('');   // a player's name, as their friend sees it
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 
+const PREVIEW = {
+  uk: { name: 'Морський бій', title: 'Морський бій: зіграємо?', text: 'Сховайте свій флот, дізнайтеся, що приховує противник, і знищте обидва форти. Грайте з другом або з комп’ютером, безкоштовно й без реєстрації.', alt: 'Поле з білими й червоними фігурами' },
+  ru: { name: 'Морской бой', title: 'Морской бой: сыграем?', text: 'Спрячьте свой флот, узнайте, что скрывает противник, и уничтожьте оба форта. Играйте с другом или с компьютером, бесплатно и без регистрации.', alt: 'Поле с белыми и красными фигурами' }
+};
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, archive = () => env.ARCHIVE.get(env.ARCHIVE.idFromName('main'));
@@ -45,12 +50,12 @@ export default {
       if (req.headers.get('upgrade') !== 'websocket') return json({ error: 'websocket only' }, 426);
       return env.ROOMS.get(env.ROOMS.idFromName(room[1])).fetch(req);
     }
-    if (path === '/ru' || path === '/ru/') {                  // the same page with a Russian preview; the texts themselves are in public/text.js
-      if (path === '/ru/') return Response.redirect(url.origin + '/ru', 301);
-      const page = await env.ASSETS.fetch(new Request(url.origin + '/')), RU = { description: 'Спрячьте свой флот, узнайте, что скрывает противник, и уничтожьте оба форта. Играйте с другом или с компьютером, бесплатно и без регистрации.', title: 'Морской бой: сыграем?' };
-      const set = (sel, v) => [sel, { element(e) { e.setAttribute('content', v); } }];
-      return [set('meta[name=description]', RU.description), set('meta[property="og:description"]', RU.description), set('meta[property="og:title"]', RU.title), set('meta[property="og:site_name"]', 'Морской бой'), set('meta[property="og:url"]', 'https://sea-battle.app/ru'), set('meta[property="og:image"]', 'https://sea-battle.app/preview-ru.jpg'), set('meta[property="og:image:alt"]', 'Поле с белыми и красными фигурами'),
-        ['html', { element(e) { e.setAttribute('lang', 'ru'); } }], ['title', { element(e) { e.setInnerContent('Морской бой'); } }]].reduce((r, [sel, h]) => r.on(sel, h), new HTMLRewriter()).transform(page);
+    const own = path.match(/^\/(uk|ua|ru)\/?$/);             // the same page with a link preview in that language; the texts themselves are in public/text.js
+    if (own) {
+      const l = own[1] === 'ua' ? 'uk' : own[1], P = PREVIEW[l]; if (path !== '/' + l) return Response.redirect(url.origin + '/' + l, 301);
+      const page = await env.ASSETS.fetch(new Request(url.origin + '/')), set = (sel, v) => [sel, { element(e) { e.setAttribute('content', v); } }];
+      return [set('meta[name=description]', P.text), set('meta[property="og:description"]', P.text), set('meta[property="og:title"]', P.title), set('meta[property="og:site_name"]', P.name), set('meta[property="og:url"]', 'https://sea-battle.app/' + l), set('meta[property="og:image"]', `https://sea-battle.app/preview-${l}.jpg`), set('meta[property="og:image:alt"]', P.alt),
+        ['html', { element(e) { e.setAttribute('lang', l); } }], ['title', { element(e) { e.setInnerContent(P.name); } }]].reduce((r, [sel, h]) => r.on(sel, h), new HTMLRewriter()).transform(page);
     }
     /* notifications: a browser's push address, and the text of its latest one */
     if (path === '/api/push' && req.method === 'GET') return json({ key: await archive().pushKey() });
@@ -64,7 +69,7 @@ export default {
         return json({ ok: await env.ROOMS.get(env.ROOMS.idFromName(code)).forget(seat, code) });
       }
       if (m.endpoint !== null && !goodEndpoint(String(m.endpoint), env.TRAIN_SMALL === '1')) return json({ error: 'bad' }, 400);
-      await archive().subscribe(id, m.endpoint, m.lang === 'ru' ? 'ru' : 'en'); return json({ ok: true });
+      await archive().subscribe(id, m.endpoint, ['ru', 'uk'].includes(m.lang) ? m.lang : 'en'); return json({ ok: true });
     }
     if (path === '/api/model' && req.method === 'GET') return json(await archive().model() || {}, 200, { 'cache-control': 'public, max-age=300' });
     if (path === '/api/game' && req.method === 'POST') {     // a finished game against the computer

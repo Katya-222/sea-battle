@@ -495,7 +495,7 @@
   }
 
   /* ---------- playing a friend ---------- */
-  const foe = () => Lang.now === 'ru' ? match?.online ? 'ваш друг' : 'компьютер' : match?.online ? 'your friend' : 'the computer';
+  const foe = () => Lang.to.foe(!!match?.online);
   const friendNote = () => match?.online ? match.info.friendReady ? ' ' + T('Your friend is ready for another game.') : '' : '';
   const again = () => match.online ? [btn('Play again', () => { room.again = true; match = null; mode = 'setup'; busy = false; log = []; last = null; clearBoard(); newSetup(); }, 'go'), btn('Close', goHome)] : [btn('New game', reset, 'go')];
   let mine = [];                                                  // this browser's friend games, from the server
@@ -527,7 +527,7 @@
   $('join').onsubmit = e => { e.preventDefault(); const m = $('code').value.trim().match(/(?:^|#)([a-z]{5})(?:-([a-z0-9]{16,64}))?$/i); if (!m) { $('friendNote').textContent = T('That isn’t a room code or a link to a game.'); return; } $('code').value = ''; $('friends').close(); enter(m[1].toUpperCase(), m[2]?.toLowerCase()); };
   $('name').value = store.get('sb-name') || ''; $('name').onchange = () => { const n = $('name').value.trim(); store.set('sb-name', n); room?.push({ t: 'name', name: n }); if (!busy) refresh(); };
   const copier = (label, text) => { const c = btn(label, async () => { try { await navigator.clipboard.writeText(text); c.textContent = T('Copied'); } catch { c.textContent = text; c.style.overflowWrap = 'anywhere'; } }); return c; };
-  const home = () => location.origin + (Lang.now === 'ru' ? '/ru' : '/');                // a link sent in Russian opens in Russian for someone new
+  const home = () => location.origin + (Lang.now === 'en' ? '/' : '/' + Lang.now);       // a link sent in Ukrainian opens in Ukrainian for someone new
   const inviteLink = () => home() + '#' + room.code;
   /* ---------- notifications: "it's your turn" while this page is closed or in the background ---------- */
   const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -676,10 +676,10 @@ $('loadAbout').textContent = T(r.game === 'friend' ? 'Friend game, room {code}, 
     for (const [el, where, t] of fixed) if (where === 'html') el.innerHTML = T(t); else el.setAttribute(where, T(t));
     $('roomName').dataset.more = T('Save or return');
     $('ranks').innerHTML = ['BB', 'CR', 'DD', 'FR', 'TB', 'MS', 'SB'].map(t => `<span class="t-${t}">${icon(t)}${E.RANK[t] + 1} ${Name(t)}</span>`).join('');
-    for (const b of document.querySelectorAll('.lang')) { b.textContent = Lang.now === 'ru' ? 'English' : 'Русский'; b.lang = Lang.now === 'ru' ? 'en' : 'ru'; }
+    for (const m of document.querySelectorAll('.lang')) { m.value = Lang.now; m.setAttribute('aria-label', T('Language')); }
   }
-  function switchLang() {                                          // everything on the screen changes at once; the game goes on
-    Lang.set(Lang.now === 'ru' ? 'en' : 'ru'); speak();
+  function switchLang(l) {                                         // everything on the screen changes at once; the game goes on
+    Lang.set(l); speak();
     $('bZoom').textContent = T(zoom > 1 ? 'Whole board' : 'Zoom in'); if (document.fullscreenElement) $('bFull').textContent = T('Leave full screen');
     if (!$('startTip').hidden) $('startTip').textContent = T('Turn your phone sideways. For full screen, tap Share, then “Add to Home Screen”, and open the game from there.');
     $('h1')?.remove(); $('h2')?.remove(); els.forEach(e => { e.k = null; }); closePop(); showLog(); bellRow(); loadGames();
@@ -687,7 +687,7 @@ $('loadAbout').textContent = T(r.game === 'friend' ? 'Friend game, room {code}, 
     if ($('load').open && !$('loadBody').hidden) peek(shown);
     if (server && pushing() === 'on') pushOn(true);                // notifications follow
   }
-  for (const b of document.querySelectorAll('.lang')) b.onclick = switchLang;
+  for (const m of document.querySelectorAll('.lang')) { m.innerHTML = Object.entries(Lang.NAMES).map(([l, n]) => `<option value="${l}" lang="${l}">${n}</option>`).join(''); m.onchange = () => switchLang(m.value); }
   speak();
 
   function boot(d) {
