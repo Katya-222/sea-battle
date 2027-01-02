@@ -467,7 +467,7 @@
   const head = document.querySelector('header');
   function turn() { if (sideways.matches) $('drawer').prepend(head); else document.body.insertBefore(head, document.querySelector('main')); drawer(false); if (zoom > 1) setZoom(1); if (!busy && (mode === 'setup' || match)) refresh(); }
   let shape = root.className;
-  const reshape = () => { if (/^(text|search)$/.test(document.activeElement?.type || '')) return; layout(); if (root.className !== shape) { shape = root.className; turn(); } }; addEventListener('resize', reshape); addEventListener('focusout', () => setTimeout(reshape, 300)); addEventListener('orientationchange', reshape);
+  const reshape = () => { if (/^(text|search|textarea)$/.test(document.activeElement?.type || '')) return; layout(); if (root.className !== shape) { shape = root.className; turn(); } }; addEventListener('resize', reshape); addEventListener('focusout', () => setTimeout(reshape, 300)); addEventListener('orientationchange', reshape);
   $('upright').checked = store.get('sb-upright') === true; $('upright').onchange = e => { store.set('sb-upright', e.target.checked); if (e.target.checked && document.fullscreenElement) document.exitFullscreen(); $('rules').close(); reshape(); };
   /* Start screen on phones: browsers only allow full screen after a tap. Android also locks the screen sideways;
      iPhones allow neither, so there the page turns itself, and the home screen icon gives full screen. */
