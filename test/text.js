@@ -9,7 +9,7 @@ for (const [l, other] of [['ru', /[іїєґ]/i], ['uk', /[ыэъё]/i]]) for (co
   if (other.test(ru)) bad.push('letters of the other language: ' + ru);
   if (!src.includes(en) && !built.test(en)) bad.push('not used: ' + en);
   if ((en.match(/\{\w+\}/g) || []).sort().join() !== (ru.match(/\{\w+\}/g) || []).sort().join()) bad.push('values differ: ' + en);
-  if (/[a-z]{3}/i.test(ru.replace(/<\/?strong>|\{\w+\}|iPhone|iPad|Enter/g, ''))) bad.push('Latin letters: ' + ru);
+  if (/[a-z]{3}/i.test(ru.replace(/<\/?strong>|\{\w+\}|iPhone|iPad|Enter|\bN\b/g, ''))) bad.push('Latin letters: ' + ru);
 }
 for (const m of R('public/game.js').matchAll(/\b(?:T|btn|copier|pop|note|status)\('((?:[^'\\]|\\.)+)'/g)) if (!Lang.TEXT[m[1]] && m[1] !== 'Fire ') bad.push('no Russian: ' + m[1]);
 const ru = Lang.to;   // grammar
