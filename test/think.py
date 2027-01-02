@@ -12,7 +12,7 @@ with sync_playwright() as p:
         if slow>1: c.new_cdp_session(g).send('Emulation.setCPUThrottlingRate',{'rate':slow})
         for t in('Place all for me','Place the rest','Start game'):
             q=g.locator('button',has_text=t)
-            if q.count() and q.first.is_visible(): q.first.click(); g.wait_for_timeout(200)
+            if q.count() and q.first.is_visible() and q.first.is_enabled(): q.first.click(); g.wait_for_timeout(200)
         g.evaluate('window.__long=[]'); n=0
         for _ in range(160):
             q=g.locator('button',has_text='Skip turn')

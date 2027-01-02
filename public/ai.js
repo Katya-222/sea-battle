@@ -9,12 +9,12 @@
     worlds: 48, replies: 12, wide: 40, noise: .1, askNoise: 0, forget: 0,     // effort and mistakes
     // strategy weights, found by playing thousands of games against earlier versions and against src/partner.js
     pull: 1.94, danger: 2.01, min: -0.443, tempo: 1.837, info: 1.586, know: 0.297, stale: 0.011, kin: 0.05, kv: 0.555, g2: 0.399, g3: 1.106, soft: 2,
-    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20, keep: 7, spent: 1.2, bold: .85, patient: 70, nerve: .5, wait: 0, hold: 0, line: 6, bb: 10, cr: 7, fuse: 1.5, cloak: 2, cast: 1.5, smell: 3, dread: 1, near: .25, leave: .02      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch(); keep, spent: submarines, see `worth`; bold, patient, nerve: see danger() and `calm`
+    rest: 0.844, guard: 4.551, fort: 22.111, home: 0.946, idle: 1.577, shot: 1, shy: -0.574, via: 0.841, eager: 0.728, lone: -0.383, solo: 0.3, join: 0.205, gather: 3.46, buddy: 2.5, escort: 20, keep: 7, spent: 1.2, bold: .85, patient: 70, nerve: .5, wait: 0, hold: 0, line: 6, bb: 10, cr: 7, fuse: 1.5, cloak: 2, cast: 1.5, smell: 3, dread: 1, near: .25, leave: .02, bait: 10, meek: .2, hunter: .6, twice: 1, chain: .5      // solo, join, gather: working in groups, see `field` and `mates`; buddy, escort: mines beside their boats, see watch(); keep, spent: submarines, see `worth`; bold, patient, nerve: see danger() and `calm`
   };
-  const VERSION = 8;                                     // raise by one whenever the computer's play changes: reports are kept per version
+  const VERSION = 9;                                     // raise by one whenever the computer's play changes: reports are kept per version
   const LEVELS = {
-    easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0, fuse: 0, cloak: 0, cast: 0, smell: 1 },
-    mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4, fuse: .5, cloak: .4, cast: .3, smell: 1.5 },
+    easy: { ...BASE, worlds: 6, noise: 14, askNoise: 12, danger: 0, guard: 0, fuse: 0, cloak: 0, cast: 0, smell: 1, bait: 1, meek: 1, twice: 0, chain: 0 },
+    mid: { ...BASE, worlds: 12, noise: 5, askNoise: 6, danger: .2, replies: 4, fuse: .5, cloak: .4, cast: .3, smell: 1.5, bait: 3, meek: .6, twice: .5 },
     hard: { ...BASE }
   };
 
@@ -132,7 +132,7 @@
     /* Mines travel with minesweepers and torpedoes with torpedo boats, and they can only move beside them. So:
        a hidden piece beside such a boat is suspect, also after the boat has been sunk, and
        a hidden piece that moved with nothing beside it that could be its boat is neither a mine nor a torpedo. */
-    const seenAt = {}, widow = {}, loner = new Set(), trips = {}, mate = {}, steps = {};    // trips: how often two pieces moved and stayed side by side
+    const seenAt = {}, widow = {}, loner = new Set(), trips = {}, mate = {}, steps = {}, sly = {}, dared = {};    // trips: how often two pieces moved and stayed side by side
     const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
     function watch(v) {
       const foe = 1 - v.me, ring = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) === 1, LOAD = { MS: 'M', TB: 'T' };
@@ -153,6 +153,15 @@
       const depth = p => foe ? p.y : H - 1 - p.y, busy = p => (steps[p.id] || []).filter(n => n > v.n - 14).length;
       for (const p of live) if (moved(p)) (steps[p.id] ??= []).push(v.n);
       for (const p of them) if (p.alive && !p.t && !p.far && depth(p) > 3 && busy(p) > 2 && !them.some(q => q !== p && q.alive && dist(q, p) < 4 && busy(q))) (hints[p.id] ??= {}).A = L.smell;
+      /* A hidden piece that comes up to a strong ship they have already seen is bait, a torpedo, a mine or the bomb, or else a
+         ship that can take it: a submarine for a battleship, otherwise an equal or stronger one. A weaker ship would stay away. */
+      for (const p of live) if (!p.t && moved(p)) {
+        let top = 0, r = 9;
+        for (const q of v.pieces) if (q.o === v.me && q.alive) { const d = dist(p, q); if (q.known && d < 3 && dist(was(p), q) > d && (q.t === 'BB' || q.t === 'CR' || q.t === 'DD')) { top = Math.max(top, d < 2 ? 1 : .6); r = Math.min(r, IDX[q.t]); } }
+        if (top) { sly[p.id] = Math.max((sly[p.id] || 1) * .5, 1 + top * (L.bait - 1)); dared[p.id] = r; } else { delete sly[p.id]; delete dared[p.id]; }
+      }
+      for (const p of them) if (p.alive && !p.t && sly[p.id] > 1) { const h = hints[p.id] ??= {}; for (const t of ['T', 'M', 'A']) h[t] = (h[t] ?? 1) * sly[p.id]; }
+      for (const p of them) if (p.alive && !p.t && p.id in dared) { const h = hints[p.id] ??= {}; if (!dared[p.id] && sly[p.id] > 1) h.SB = (h.SB ?? 1) * (1 + (sly[p.id] - 1) * L.hunter); for (let i = dared[p.id] + 1; i < SHIPS; i++) if (dared[p.id] || i !== SB) h[TYPES[i]] = (h[TYPES[i]] ?? 1) * L.meek; }      // a weaker ship would not have come this close
       for (const p of them) seenAt[p.id] = { x: p.x, y: p.y, alive: p.alive };
       return hints;
     }
@@ -296,11 +305,19 @@
       if (v.phase === 'ask') return now && now.ev + (rnd() - .5) * L.askNoise > L.min ? askAct(now) : { k: 'end' };
 
       /* ---- the enemy's best reply ---- */
+      const swift = new Set(foes.filter(p => !p.fly && (B[p.id].SB || 0) + (B[p.id].TB || 0) > .05).map(p => p.id));      // may be a submarine or torpedo boat, which move two squares
       const hot = new Uint8Array(CELLS);                 // squares an enemy piece could ask next turn
-      for (const p of foes) { const c = pos[p.id]; for (const a of NB[c]) { hot[a] = 1; for (const b of NB[a]) hot[b] = 1; } }
+      for (const p of foes) { const c = pos[p.id]; for (const a of NB[c]) { hot[a] = 1; for (const b of NB[a]) { hot[b] = 1; if (L.twice && swift.has(p.id)) for (const d of NB[b]) hot[d] = 1; } } }
       const dw = worlds.slice(0, L.replies);
+      /* whoever wins a question may go on: weaker ships standing beside the first one are lost with it */
+      function next(t, n, id) {
+        const at = pos[id]; let sum = 0;
+        for (const k of NB[at]) { const u = grid[k]; if (u < 0 || isFoe[u] || type[u] >= SHIPS || type[u] === type[id]) continue; const g = group(k, type[u], false, null, -1); if (cmp(t, n, type[u], g) > 0) sum += MV[type[u]]; }
+        return sum * L.chain;
+      }
       function danger() {
-        let total = 0; const front = [];
+        let total = 0; const front = [], chains = new Map();
+        const loss = (t, n, id, m) => { const l = lossTo(t, n, id, m); if (l <= 0 || !L.chain || type[id] >= SHIPS) return l; const key = (id * 8 + t) * 4 + n; let c = chains.get(key); if (c === undefined) chains.set(key, c = next(t, n, id)); return l + c; };
         for (const p of mine) if (hot[pos[p.id]] && !p.fly) { const t = type[p.id]; front.push(p.id, pos[p.id], t < SHIPS ? group(pos[p.id], t, false, null, -1) : 1); }
         for (const ty of dw) {
           let top = 0, rest = 0;
@@ -310,10 +327,18 @@
               const u = grid[c];
               if (u >= 0) {
                 if (!isFoe[u]) continue; const t = ty[u]; if (t >= SHIPS) continue;
-                const n = group(c, t, true, ty, -1), l = lossTo(t, n, id, m), x = (l > 0 && seen[u] < SHIPS ? Math.max(L.bold, tempt(t, n, id)) : tempt(t, n, id)) * l; if (x > worst) worst = x;
+                const n = group(c, t, true, ty, -1), l = loss(t, n, id, m), x = (l > 0 && seen[u] < SHIPS ? Math.max(L.bold, tempt(t, n, id)) : tempt(t, n, id)) * l; if (x > worst) worst = x;
               } else for (const d of NB[c]) {
-                const q = grid[d]; if (q < 0 || !isFoe[q]) continue; const t = ty[q]; if (t >= SHIPS) continue;
-                const n = group(c, t, true, ty, d), l = lossTo(t, n, id, m), x = L.via * (l > 0 && seen[q] < SHIPS ? Math.max(L.bold, tempt(t, n, id)) : tempt(t, n, id)) * l; if (x > worst) worst = x;
+                const q = grid[d];
+                if (q < 0) {
+                  if (L.twice) for (const e of NB[d]) {
+                    const q = grid[e]; if (q < 0 || !isFoe[q] || e === c || !swift.has(q)) continue; const t = ty[q]; if (t !== SB && t !== TB) continue;
+                    const n = group(c, t, true, ty, e), l = loss(t, n, id, m), x = L.twice * L.via * (l > 0 && seen[q] < SHIPS ? Math.max(L.bold, tempt(t, n, id)) : tempt(t, n, id)) * l; if (x > worst) worst = x;
+                  }
+                  continue;
+                }
+                if (!isFoe[q]) continue; const t = ty[q]; if (t >= SHIPS) continue;
+                const n = group(c, t, true, ty, d), l = loss(t, n, id, m), x = L.via * (l > 0 && seen[q] < SHIPS ? Math.max(L.bold, tempt(t, n, id)) : tempt(t, n, id)) * l; if (x > worst) worst = x;
               }
             }
             if (worst === -99) continue;
